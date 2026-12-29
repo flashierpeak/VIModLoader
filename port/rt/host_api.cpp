@@ -51,48 +51,85 @@ struct Region {
 static_assert(sizeof(Region) == 72, "SceKernelVirtualQueryInfo");
 constexpr int kCanRead = 1, kCanWrite = 2;
 constexpr int kThisOrNext = 1;
+
+struct SpinGuard {
+    uint32_t* lock;
+    explicit SpinGuard(uint32_t* l) : lock(l) {
+        while (__atomic_exchange_n(lock, 1u, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+    }
+    ~SpinGuard() { __atomic_store_n(lock, 0u, __ATOMIC_RELEASE); }
+    SpinGuard(const SpinGuard&) = delete;
+    SpinGuard& operator=(const SpinGuard&) = delete;
+};
 }
 
 uint32_t host_ms() { return clock_ms(); }
 
-const Region* region_of(uint64_t at) {
-    constexpr int kKept = 8;
+bool region_of(uint64_t at, Region* out) {
+    constexpr int kKept = 64;
+    constexpr int64_t kCacheTicks = 32000000;
     static Region kept[kKept];
-    static uint32_t when;
+    static bool initialized;
+    static uint64_t when;
+    static uint32_t epoch;
     static int next;
-    const uint32_t now = clock_ms();
-    if (now != when) {
-        memset(kept, 0, sizeof kept);
-        when = now;
+    static uint32_t lock;
+    const uint64_t now = __builtin_ia32_rdtsc();
+    uint32_t seen_epoch = 0;
+    {
+        const SpinGuard guard(&lock);
+        if (!initialized || static_cast<int64_t>(now - when) >= kCacheTicks) {
+            memset(kept, 0, sizeof kept);
+            initialized = true;
+            when = now;
+            next = 0;
+            epoch++;
+        }
+        for (const Region& r : kept) {
+            if (at >= r.begin && at < r.end) {
+                *out = r;
+                return true;
+            }
+        }
+        seen_epoch = epoch;
     }
-    for (const Region& r : kept)
-        if (at >= r.begin && at < r.end) return &r;
     Region r{};
     int failed;
     {
         const Timed timed(kCostQuery);
         failed = sceKernelVirtualQuery(reinterpret_cast<const void*>(at), 0, &r, sizeof r);
     }
-    if (failed || at < r.begin || at >= r.end) return nullptr;
-    kept[next] = r;
-    const Region* const found = &kept[next];
-    next = (next + 1) % kKept;
-    return found;
+    if (failed || at < r.begin || at >= r.end) return false;
+    {
+        const SpinGuard guard(&lock);
+        if (epoch == seen_epoch) {
+            bool duplicate = false;
+            for (const Region& k : kept)
+                if (at >= k.begin && at < k.end) { duplicate = true; break; }
+            if (!duplicate) {
+                kept[next] = r;
+                next = (next + 1) % kKept;
+            }
+        }
+    }
+    *out = r;
+    return true;
 }
 
 static bool allowed(uint64_t p, uint64_t n, int what) {
     if (n == 0 || p + n < p) return false;
     for (uint64_t at = p; at < p + n;) {
-        const Region* const r = region_of(at);
-        if (!r || (r->protection & what) != what) return false;
-        at = r->end;
+        Region r;
+        if (!region_of(at, &r) || (r.protection & what) != what) return false;
+        at = r.end;
     }
     return true;
 }
 bool host_readable(uint64_t p, uint64_t n) { return allowed(p, n, kCanRead); }
 bool host_writable(uint64_t p, uint64_t n) { return allowed(p, n, kCanWrite); }
 HostRegion host_region(uint64_t at) {
-    if (const Region* const r = region_of(at)) return {r->begin, r->end, true, (r->protection & kCanRead) != 0, (r->protection & kCanWrite) != 0};
+    Region r;
+    if (region_of(at, &r)) return {r.begin, r.end, true, (r.protection & kCanRead) != 0, (r.protection & kCanWrite) != 0};
     Region next{};
     const Timed timed(kCostQuery);
     const bool more = sceKernelVirtualQuery(reinterpret_cast<const void*>(at), kThisOrNext, &next, sizeof next) == 0 && next.begin > at;

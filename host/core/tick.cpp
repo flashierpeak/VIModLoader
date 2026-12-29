@@ -263,6 +263,15 @@ bool script_alive() {
 
 bool in_script() { return g_running != nullptr; }
 
+bool script_stack_bounds(uint64_t* low, uint64_t* high) {
+    if (!g_running) return false;
+    const unsigned char* const base = g_running->stack ? g_running->stack : g_own_stack;
+    const size_t size = g_running->stack ? kScriptStackBig : kScriptStackSize;
+    if (low) *low = reinterpret_cast<uint64_t>(base);
+    if (high) *high = reinterpret_cast<uint64_t>(base + size);
+    return true;
+}
+
 bool vpWait(uint32_t ms) {
     if (!g_running || in_call()) return false;
     g_running->wake_ms = now_ms() + ms;

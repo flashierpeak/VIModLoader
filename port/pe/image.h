@@ -32,6 +32,8 @@ Status image_load(const uint8_t* file, size_t size, uint8_t* room, size_t room_s
 Status image_adopt(uint8_t* base, size_t size, Resolve resolve, Image* out);
 void* image_export(const Image& image, const char* name);
 bool file_exports(const uint8_t* file, size_t size, const char* name);
+bool image_section_flags(const uint8_t* base, size_t size, uint32_t rva, bool* exec, bool* writable);
+uint32_t image_next_section_border(const uint8_t* base, size_t size, uint32_t rva);
 
 }
 }

@@ -6,12 +6,16 @@
 
 #include "../../host/core/game_clock.h"
 #include "../../host/core/native_bridge.h"
+#include "../../host/core/tick.h"
 #include "host_api.h"
 #include "../win32/pcimage.h"
 #include "pc_menu.h"
+#include "pc_natives.h"
 #include "pc_places.h"
 #include "pc_pose.h"
 #include "pc_tuning.h"
+#include "pc_ui_bridge.h"
+#include "pc_wardrobe.h"
 #include "pc_weather.h"
 #include "pc_script.h"
 #include "pc_tick.h"
@@ -21,7 +25,6 @@
 #include "win_gdi.h"
 
 extern "C" int gettimeofday(void* tv, void* zone);
-extern "C" void vp_fiber_switch(void** save_sp, void* new_sp);
 
 namespace vp {
 namespace pe {
@@ -44,6 +47,46 @@ uint64_t g_entered;
 Turn g_turn;
 FrameShare g_share;
 Thread* g_painter;
+
+constexpr int kGetGs = 130, kSetGs = 131;
+enum : uint32_t { kSlotEmpty = 0, kSlotInit = 1, kSlotReady = 2, kSlotTombstone = 3 };
+
+struct HookTeb {
+    uint64_t fs0;
+    uint32_t state;
+    uint32_t last_error;
+    uint64_t scratch[6];
+    void* script_view;
+    Teb teb;
+    void* tls[kTlsSlots];
+    void* fls[kFlsSlots];
+};
+constexpr int kHookTebs = 128;
+HookTeb g_hook_tebs[kHookTebs];
+HookTeb g_visit_hook;
+HookTeb g_main_hook;
+uint32_t g_hook_tls_lock;
+bool get_gs(uint64_t* out) { return g_sysarch && g_sysarch(kGetGs, out) == 0; }
+HookTeb* hook_teb_from_gs(uint64_t gs) {
+    const uint64_t lo = reinterpret_cast<uint64_t>(&g_hook_tebs[0].teb);
+    const uint64_t hi = reinterpret_cast<uint64_t>(&g_hook_tebs[kHookTebs]);
+    if (gs < lo || gs >= hi) return nullptr;
+    const uint64_t off = gs - lo;
+    if (off % sizeof(HookTeb) != 0) return nullptr;
+    return &g_hook_tebs[off / sizeof(HookTeb)];
+}
+HookTeb* current_hook_teb() {
+    uint64_t cur_gs = 0;
+    return get_gs(&cur_gs) ? hook_teb_from_gs(cur_gs) : nullptr;
+}
+uint64_t read_fs0() {
+    uint64_t v = 0;
+    __asm__ volatile("movq %%fs:0, %0" : "=r"(v));
+    return v;
+}
+uint32_t hook_slot_hash(uint64_t fs0) {
+    return static_cast<uint32_t>((fs0 >> 12) ^ (fs0 >> 24)) & (kHookTebs - 1);
+}
 }
 uint64_t real_us() {
     int64_t tv[2] = {};
@@ -53,17 +96,21 @@ uint64_t real_us() {
 namespace {
 
 bool set_gs(Teb* teb) {
-    constexpr int kGet = 130, kSet = 131;
     uint64_t want = reinterpret_cast<uint64_t>(teb), now = 0;
-    return g_sysarch && g_sysarch(kSet, &want) == 0 && g_sysarch(kGet, &now) == 0 && now == want;
+    return g_sysarch && g_sysarch(kSetGs, &want) == 0 && g_sysarch(kGetGs, &now) == 0 && now == want;
+}
+
+void* alloc_tls_block(const Image& m) {
+    uint8_t* const block = static_cast<uint8_t*>(malloc(m.tls_size + m.tls_zero + 16));
+    if (!block) return nullptr;
+    memcpy(block, m.tls_data, m.tls_size);
+    memset(block + m.tls_size, 0, m.tls_zero);
+    return block;
 }
 
 bool give_tls(Thread* t, int module) {
-    const Image& m = *g_images[module];
-    uint8_t* const block = static_cast<uint8_t*>(malloc(m.tls_size + m.tls_zero + 16));
+    void* const block = alloc_tls_block(*g_images[module]);
     if (!block) return false;
-    memcpy(block, m.tls_data, m.tls_size);
-    memset(block + m.tls_size, 0, m.tls_zero);
     t->tls[module] = block;
     return true;
 }
@@ -121,10 +168,12 @@ Thread* make_thread() {
         t->used = true;
         t->id = 0x1000 + 4 * static_cast<uint32_t>(i);
         t->teb.self = reinterpret_cast<uint64_t>(&t->teb);
+        t->teb.process_id = process_id();
         t->teb.thread_id = t->id;
         t->teb.stack_base = ~0ull;
         t->teb.tls = t->tls;
         t->teb.peb = process_block();
+        if (i > 0 && g_threads[0]) t->tls[kTlsGame] = g_threads[0]->tls[kTlsGame];
         for (int m = 0; m < g_image_count; m++)
             if (!give_tls(t, m)) return nullptr;
         return t;
@@ -145,6 +194,8 @@ void free_tls(Thread* t) {
 void finish(Thread* t) {
     tell_images(kDetach);
     free_tls(t);
+    t->teb.stack_limit = 0;
+    t->teb.stack_base = ~0ull;
     t->done = true;
     if (t->closed) t->used = false;
 }
@@ -157,6 +208,12 @@ void run_thread() {
     Thread* const t = g_waiting[g_first];
     g_first = (g_first + 1) % kThreads;
     g_waiting_count--;
+    if (!script_stack_bounds(&t->teb.stack_limit, &t->teb.stack_base)) {
+        constexpr uint64_t kFiberStack = kScriptStackBig - (16u << 10);
+        const uint64_t top = (reinterpret_cast<uint64_t>(&t) + 15u) & ~uint64_t{15};
+        t->teb.stack_base = top;
+        t->teb.stack_limit = top > kFiberStack ? top - kFiberStack : 0;
+    }
     if (!thread_enter(t)) return;
     if (!__builtin_setjmp(g_back[slot_of(t)])) {
         tell_images(kAttach);
@@ -184,7 +241,7 @@ bool skip_wait(const Thread* me, bool yielded) {
 
 Thread* g_visitor;
 uint8_t* g_visit_stack;
-constexpr size_t kVisitStack = 512 * 1024;
+constexpr size_t kVisitStack = kScriptStackBig;
 struct Visit { void (*work)(void*); void* user; bool done; void *back, *stack; } g_visit;
 bool visiting() { return g_visitor && g_now == g_visitor; }
 [[noreturn]] void visit_ends(bool done) {
@@ -200,7 +257,9 @@ void visit(void*) {
     if (!g_visitor && (g_visitor = make_thread())) g_visitor->done = true;
     if (!g_visit_stack) g_visit_stack = static_cast<uint8_t*>(malloc(kVisitStack));
     uint64_t before = 0;
-    if (!g_visitor || !g_visit_stack || !g_sysarch || g_sysarch(130, &before)) return;
+    if (!g_visitor || !g_visit_stack || !get_gs(&before)) return;
+    g_visitor->teb.stack_limit = reinterpret_cast<uint64_t>(g_visit_stack);
+    g_visitor->teb.stack_base = reinterpret_cast<uint64_t>(g_visit_stack) + kVisitStack;
     Thread* const had = g_now;
     const uint64_t entered = g_entered;
     if (thread_enter(g_visitor)) {
@@ -209,7 +268,7 @@ void visit(void*) {
         *--sp = 0, *--sp = reinterpret_cast<uint64_t>(&visit_body);
         for (int i = 0; i < kSaved; i++) *--sp = 0;
         vp_fiber_switch(&g_visit.back, sp);
-        g_sysarch(131, &before);
+        g_sysarch(kSetGs, &before);
     }
     g_now = had, g_entered = entered;
 }
@@ -235,11 +294,27 @@ Thread* thread_now() { return g_now ? g_now : thread_game(); }
 
 bool threads_add_image(const Image* image) {
     if (!image->tls_index) return true;
+    const SpinGuard guard(&g_hook_tls_lock);
     if (g_image_count == kTlsModules) return false;
-    *image->tls_index = static_cast<uint32_t>(g_image_count);
-    g_images[g_image_count++] = image;
+    const int idx = g_image_count;
+    *image->tls_index = static_cast<uint32_t>(idx);
+    g_images[idx] = image;
+    const auto rollback = [&]() {
+        for (Thread* t : g_threads)
+            if (t && t->tls[idx]) free(t->tls[idx]), t->tls[idx] = nullptr;
+        for (HookTeb& h : g_hook_tebs)
+            if (h.tls[idx]) free(h.tls[idx]), h.tls[idx] = nullptr;
+        g_images[idx] = nullptr;
+    };
     for (Thread* t : g_threads)
-        if (t && t->used && !give_tls(t, g_image_count - 1)) return false;
+        if (t && t->used && !give_tls(t, idx)) return rollback(), false;
+    for (HookTeb& h : g_hook_tebs) {
+        if (__atomic_load_n(&h.state, __ATOMIC_ACQUIRE) != kSlotReady) continue;
+        void* const block = alloc_tls_block(*image);
+        if (!block) return rollback(), false;
+        h.tls[idx] = block;
+    }
+    g_image_count = idx + 1;
     return true;
 }
 
@@ -248,6 +323,108 @@ bool thread_enter(Thread* t) {
     g_now = t;
     g_entered = real_us();
     return true;
+}
+
+static HookTeb* hook_teb_ensure() {
+    uint64_t cur_gs = 0;
+    if (!get_gs(&cur_gs)) return nullptr;
+    if (HookTeb* const h = hook_teb_from_gs(cur_gs)) {
+        if (!h->tls[kTlsGame] && g_threads[0])
+            h->tls[kTlsGame] = g_threads[0]->tls[kTlsGame];
+        return h;
+    }
+    if (g_visitor && cur_gs == reinterpret_cast<uint64_t>(&g_visitor->teb)) return &g_visit_hook;
+    if (cur_gs != 0) return &g_main_hook;
+    const uint64_t fs0 = read_fs0();
+    if (!fs0) return nullptr;
+    const uint32_t h0 = hook_slot_hash(fs0);
+    const auto reuse_slot = [&](HookTeb& h) -> HookTeb* {
+        memset(h.scratch, 0, sizeof h.scratch);
+        h.last_error = 0;
+        memset(h.fls, 0, sizeof h.fls);
+        if (!set_gs(&h.teb)) return nullptr;
+        if (!h.tls[kTlsGame] && g_threads[0])
+            h.tls[kTlsGame] = g_threads[0]->tls[kTlsGame];
+        return &h;
+    };
+    for (int probe = 0; probe < kHookTebs; probe++) {
+        HookTeb& h = g_hook_tebs[(h0 + static_cast<uint32_t>(probe)) & (kHookTebs - 1)];
+        const uint32_t st = __atomic_load_n(&h.state, __ATOMIC_ACQUIRE);
+        if (st == kSlotReady && h.fs0 == fs0) return reuse_slot(h);
+        if (st == kSlotEmpty) break;
+    }
+    for (int probe = 0; probe < kHookTebs; probe++) {
+        const uint32_t slot = (h0 + static_cast<uint32_t>(probe)) & (kHookTebs - 1);
+        HookTeb& h = g_hook_tebs[slot];
+        uint32_t expected = kSlotEmpty;
+        if (!__atomic_compare_exchange_n(&h.state, &expected, kSlotInit, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            if (expected == kSlotReady && h.fs0 == fs0) return reuse_slot(h);
+            continue;
+        }
+        h.last_error = 0;
+        memset(h.scratch, 0, sizeof h.scratch);
+        memset(h.fls, 0, sizeof h.fls);
+        h.teb.self = reinterpret_cast<uint64_t>(&h.teb);
+        h.teb.process_id = process_id();
+        h.teb.thread_id = 0x2000u + 4u * slot;
+        h.teb.stack_base = ~0ull;
+        h.teb.tls = h.tls;
+        h.teb.peb = process_block();
+        if (g_threads[0]) h.tls[kTlsGame] = g_threads[0]->tls[kTlsGame];
+        {
+            const SpinGuard guard(&g_hook_tls_lock);
+            int built = 0;
+            for (; built < g_image_count; built++) {
+                h.tls[built] = alloc_tls_block(*g_images[built]);
+                if (!h.tls[built]) break;
+            }
+            h.fs0 = fs0;
+            if (built < g_image_count || !set_gs(&h.teb)) {
+                for (int m = 0; m < built; m++) free(h.tls[m]), h.tls[m] = nullptr;
+                h.fs0 = 0;
+                __atomic_store_n(&h.state, kSlotTombstone, __ATOMIC_RELEASE);
+                return nullptr;
+            }
+            __atomic_store_n(&h.state, kSlotReady, __ATOMIC_RELEASE);
+        }
+        return &h;
+    }
+    return nullptr;
+}
+
+bool thread_ensure_gs() { return hook_teb_ensure() != nullptr; }
+bool thread_is_hook() { return current_hook_teb() != nullptr; }
+uint32_t thread_current_id() {
+    if (const HookTeb* const h = current_hook_teb())
+        return static_cast<uint32_t>(h->teb.thread_id);
+    return thread_now()->id;
+}
+uint32_t thread_last_error() {
+    if (const HookTeb* const h = current_hook_teb()) return h->last_error;
+    return thread_now()->last_error;
+}
+void thread_set_last_error(uint32_t e) {
+    if (HookTeb* const h = current_hook_teb()) {
+        h->last_error = e;
+        return;
+    }
+    thread_now()->last_error = e;
+}
+void** thread_fls_slots() {
+    if (HookTeb* const h = current_hook_teb()) return h->fls;
+    return thread_now()->fls;
+}
+uint64_t* thread_hook_scratch() {
+    HookTeb* const h = hook_teb_ensure();
+    return h ? h->scratch : nullptr;
+}
+HookScriptTls thread_hook_script_tls(void*** out_view, void*** out_tls_slot) {
+    HookTeb* const h = hook_teb_ensure();
+    if (!h) return HookScriptTls::Failed;
+    if (h == &g_visit_hook || h == &g_main_hook) return HookScriptTls::Main;
+    *out_view = &h->script_view;
+    *out_tls_slot = &h->tls[kTlsGame];
+    return HookScriptTls::Hook;
 }
 
 Thread* thread_create(MsFn<uint32_t, void*> start, void* arg) {
@@ -263,6 +440,29 @@ Thread* thread_create(MsFn<uint32_t, void*> start, void* arg) {
     free_tls(t);
     t->used = false;
     return nullptr;
+}
+
+void thread_stack_limits(uint64_t* low, uint64_t* high) {
+    const uint64_t sp = reinterpret_cast<uint64_t>(&low);
+    const auto valid = [&](uint64_t lo, uint64_t hi) { return lo && hi && hi != ~0ull && lo < hi && sp >= lo && sp < hi; };
+    const HookTeb* const h = current_hook_teb();
+    const Teb* const teb = h ? &h->teb : &thread_now()->teb;
+    uint64_t lo = teb->stack_limit, hi = teb->stack_base;
+    if (!valid(lo, hi)) {
+        if (!h && !visiting()) script_stack_bounds(&lo, &hi);
+        if (!valid(lo, hi)) {
+            const HostRegion stack = host_region(sp);
+            if (stack.exists && stack.readable && stack.writable && valid(stack.begin, stack.end)) {
+                lo = stack.begin, hi = stack.end;
+            } else {
+                const uint64_t page = sp & ~uint64_t{0xfff};
+                lo = page > (128u << 10) ? page - (128u << 10) : 0x10000;
+                hi = page + (32u << 10);
+            }
+        }
+    }
+    if (low) *low = lo;
+    if (high) *high = hi;
 }
 
 void thread_exit(uint32_t code) {
@@ -282,15 +482,19 @@ uint32_t thread_turn_us() {
 }
 void thread_paints() { g_painter = thread_now(); }
 void thread_breathe() {
-    if (visiting() || thread_now() == thread_game() || real_us() - g_entered <= thread_turn_us()) return;
+    if (thread_is_hook() || visiting() || thread_now() == thread_game() || real_us() - g_entered <= thread_turn_us()) return;
     const uint64_t from = g_entered;
     const bool in_charge = window_in_charge();
     if (thread_yield(0) && !in_charge) g_turn.frame(g_entered - from);
 }
 
 static bool back_from(Thread* me, bool waited) {
+    sync_frame();
     pc_script_frame();
+    pc_natives_frame();
     pc_world_frame();
+    pc_wardrobe_frame();
+    pc_ui_bridge_frame();
     pc_places_frame();
     pc_tuning_frame();
     pc_weather_frame();
@@ -343,6 +547,7 @@ static void tell_long_turn() {
          ms(t.gap_ticks), static_cast<unsigned long long>(t.gap_from), static_cast<unsigned long long>(t.gap_to));
 }
 bool thread_yield(uint32_t ms) {
+    if (thread_is_hook()) return false;
     if (visiting()) visit_ends(false);
     Thread* const me = thread_now();
     tell_long_turn();
@@ -362,6 +567,7 @@ bool thread_visit(uint32_t wait_ms, void (*work)(void*), void* user) {
 }
 
 bool thread_wait(bool (*ready)(void*), void* user, uint32_t ms) {
+    if (thread_is_hook()) return ready(user);
     Thread* const me = thread_now();
     const uint32_t from = clock_ms();
     bool yielded = false;
@@ -378,6 +584,7 @@ bool thread_wait(bool (*ready)(void*), void* user, uint32_t ms) {
 }
 
 bool thread_pause(bool (*ready)(void*), void* user, uint32_t ms) {
+    if (thread_is_hook()) return ready(user);
     Thread* const me = thread_now();
     if (ready(user)) return true;
     if (visiting()) visit_ends(false);

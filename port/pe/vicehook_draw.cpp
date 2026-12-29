@@ -24,13 +24,10 @@ namespace vp {
 namespace pe {
 namespace {
 
-constexpr float kFar = 1e6f;
-template <class... F> bool sane(F... v) { return ((v > -kFar && v < kFar) && ...); }
-
-void draw_rect(float x, float y, float w, float h, uint32_t rgba) { if (sane(x, y, w, h)) ::drawRect(x, y, w, h, rgba); }
-void draw_text(const char* s, float x, float y, float size, uint32_t rgba, int align) { if (sane(x, y, size)) ::drawText(s, x, y, size, rgba, align); }
-void draw_image(int id, float x, float y, float w, float h, float opacity) { if (sane(x, y, w, h, opacity)) ::drawImage(id, x, y, w, h, opacity); }
-void layer_draw(int layer, float dx, float dy) { if (sane(dx, dy)) ::layerDraw(layer, dx, dy); }
+void draw_rect(float x, float y, float w, float h, uint32_t rgba) { if (sane_coords(x, y, w, h)) ::drawRect(x, y, w, h, rgba); }
+void draw_text(const char* s, float x, float y, float size, uint32_t rgba, int align) { if (sane_coords(x, y, size)) ::drawText(s, x, y, size, rgba, align); }
+void draw_image(int id, float x, float y, float w, float h, float opacity) { if (sane_coords(x, y, w, h, opacity)) ::drawImage(id, x, y, w, h, opacity); }
+void layer_draw(int layer, float dx, float dy) { if (sane_coords(dx, dy)) ::layerDraw(layer, dx, dy); }
 
 int create_texture(const char* path) {
     wchar_t wide[kPathMax];
@@ -59,13 +56,13 @@ int image_info(int id, int* w, int* h, int* frames, int* ms) {
 }
 void image_frame(int id, int frame, float x, float y, float w, float h, float opacity) { if (frame >= 0) draw_image(id, x, y, w, h, opacity); }
 void image_part(int id, float sx, float sy, float sw, float sh, float x, float y, float w, float h, float opacity) {
-    if (!sane(sx, sy, sw, sh, x, y, w, h, opacity)) return;
+    if (!sane_coords(sx, sy, sw, sh, x, y, w, h, opacity)) return;
     ui::asked(ui::Ask::Image, id, 0, 0, x, y, w, h, &opacity, sizeof opacity);
     ui::overlay_image_part(id, sx, sy, sw, sh, x, y, w, h, opacity);
 }
 void image_part_sdf(int, float, float, float, float, float, float, float, float, uint32_t, float) {}
 void image_add(int id, float x, float y, float w, float h, uint32_t tint) {
-    if (!sane(x, y, w, h)) return;
+    if (!sane_coords(x, y, w, h)) return;
     ui::asked(ui::Ask::Add, id, 0, tint, x, y, w, h);
     ui::overlay_image_add(id, x, y, w, h, tint);
 }
@@ -84,7 +81,7 @@ void gradient(float x, float y, float w, float h, uint32_t from, uint32_t to, in
     ui::decor_gradient(x, y, w, h, from, to, across != 0, radius, line);
 }
 void blur(float x, float y, float w, float h, float, uint32_t tint) {
-    if (sane(x, y, w, h) && w > 0.f && h > 0.f) ::drawRect(x, y, w, h, tint);
+    if (sane_coords(x, y, w, h) && w > 0.f && h > 0.f) ::drawRect(x, y, w, h, tint);
 }
 void game_text(const char*, const char*, float, float, float, float, int) {}
 

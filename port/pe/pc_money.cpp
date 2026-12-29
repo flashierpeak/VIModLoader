@@ -85,7 +85,6 @@ int64_t inventory_cash(uint64_t inventory) { return inventory == reinterpret_cas
 
 const void* currency_def(uint32_t hash) { return hash == kHashWallet ? &g_accounts[0] : hash == kHashBuckMe ? &g_accounts[1] : nullptr; }
 void for_each(uint64_t, const void*, void*) {}
-uint64_t item_lookup(uint64_t, uint16_t, uint32_t, uint32_t) { return 0; }
 
 bool fill(SlotList* out, Account a, int64_t amount) {
     const uint32_t which = static_cast<uint32_t>(a);
@@ -213,7 +212,7 @@ uint64_t pc_money_call(PcCall which) {
     static const uint64_t calls[] = {
         0, reinterpret_cast<uint64_t>(&Ms<&hud>::call), reinterpret_cast<uint64_t>(&Ms<&bank>::call), reinterpret_cast<uint64_t>(&Ms<&stash>::call),
         reinterpret_cast<uint64_t>(&Ms<&cash>::call), reinterpret_cast<uint64_t>(&Ms<&total>::call), reinterpret_cast<uint64_t>(&Ms<&is_ready>::call),
-        reinterpret_cast<uint64_t>(&Ms<&currency_def>::call), reinterpret_cast<uint64_t>(&Ms<&for_each>::call), reinterpret_cast<uint64_t>(&Ms<&item_lookup>::call),
+        reinterpret_cast<uint64_t>(&Ms<&currency_def>::call), reinterpret_cast<uint64_t>(&Ms<&for_each>::call),
         reinterpret_cast<uint64_t>(&Ms<&entity_from_handle>::call), reinterpret_cast<uint64_t>(&Ms<&ped_entity>::call), reinterpret_cast<uint64_t>(&Ms<&inventory_cash>::call),
         reinterpret_cast<uint64_t>(&Ms<&pay>::call), reinterpret_cast<uint64_t>(&Ms<&new_transaction>::call), reinterpret_cast<uint64_t>(&Ms<&find_slots>::call),
         reinterpret_cast<uint64_t>(&Ms<&make_change>::call), reinterpret_cast<uint64_t>(&Ms<&add_change>::call), reinterpret_cast<uint64_t>(&Ms<&free_change>::call),

@@ -8,7 +8,7 @@ namespace vp {
 namespace pe {
 
 constexpr uint32_t kPcLowPage = 0x0B070000, kPcLowSize = 0x4000;
-
+constexpr uint32_t kPcPlayerAt = 0xAB56E38;
 constexpr uint32_t kPcItemCatalog = 0xAB83EB8;
 constexpr uint32_t kPcScriptHeap = 0xABCE178, kPcScriptHeapSize = 0xABCE1B0;
 constexpr uint32_t kPcScriptListType = 0xABC4750;
@@ -21,10 +21,12 @@ uint64_t pc_world_ped(const uint64_t* who);
 bool pc_world_who(uint64_t object, WorldRef* who);
 uint64_t pc_world_player(uint32_t* number);
 uint64_t pc_world_ped_pool();
-uint64_t pc_world_call(PcCall which);
+uint64_t pc_world_object_by_entity(uint32_t entity);
+uint64_t pc_world_real_ped(uint64_t object);
 void pc_world_look(uint64_t from, uint64_t end);
 void pc_world_read(uint64_t from, void* to, uint64_t n);
 void pc_world_frame();
+uint64_t pc_world_call(PcCall which);
 
 }
 }

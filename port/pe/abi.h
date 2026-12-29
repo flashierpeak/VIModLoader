@@ -27,5 +27,7 @@ struct Table {
 };
 template <size_t N> constexpr Table table_of(const Row (&rows)[N]) { return {rows, N}; }
 
+inline bool user_ptr(uint64_t p) { return p >= 0x10000 && !(p >> 47); }
+
 }
 }

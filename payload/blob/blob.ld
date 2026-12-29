@@ -4,7 +4,7 @@ SECTIONS {
   .text  : { KEEP(*(.text.stub)) *(.text*) }
   .rodata : { *(.rodata*) }
   .rela.dyn : { __rela_start = .; *(.rela*) __rela_end = .; }
-  .relr.dyn : { __relr_start = .; *(.relr*) __relr_end = .; }
+  .relr.dyn : { __relr_start = .; *(.relr.dyn) __relr_end = .; }
   .dynsym : { *(.dynsym) }
   .hash : { *(.hash) }
   .gnu.hash : { *(.gnu.hash) }
@@ -21,5 +21,5 @@ SECTIONS {
   .symtab : { *(.symtab) }
   .shstrtab : { *(.shstrtab) }
   .strtab : { *(.strtab) }
-  /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
+  /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.llvm_jump_table_sizes) *(.relr.auth.dyn) }
 }

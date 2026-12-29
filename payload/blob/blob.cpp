@@ -95,22 +95,14 @@ VP_HIDDEN uint64_t vp_blob_measure(uint64_t to, uint64_t image, float* size, uin
 VP_HIDDEN int vp_blob_pad(int handle, void* data);
 VP_HIDDEN extern uint8_t vp_turn_due;
 VP_HIDDEN extern uint64_t g_watches;
-VP_HIDDEN void vp_watch_stub_0();
-VP_HIDDEN void vp_watch_stub_1();
-VP_HIDDEN void vp_watch_stub_2();
-VP_HIDDEN void vp_watch_stub_3();
-VP_HIDDEN void vp_watch_stub_4();
-VP_HIDDEN void vp_watch_stub_5();
-VP_HIDDEN void vp_watch_stub_6();
-VP_HIDDEN void vp_watch_stub_7();
-VP_HIDDEN void vp_watch_stub_8();
-VP_HIDDEN void vp_watch_stub_9();
-VP_HIDDEN void vp_watch_stub_10();
-VP_HIDDEN void vp_watch_stub_11();
-VP_HIDDEN void vp_watch_stub_12();
-VP_HIDDEN void vp_watch_stub_13();
-VP_HIDDEN void vp_watch_stub_14();
-VP_HIDDEN void vp_watch_stub_15();
+#define VP_DECL_WATCH(n) VP_HIDDEN void vp_watch_stub_##n();
+VP_DECL_WATCH(0) VP_DECL_WATCH(1) VP_DECL_WATCH(2) VP_DECL_WATCH(3) VP_DECL_WATCH(4) VP_DECL_WATCH(5) VP_DECL_WATCH(6) VP_DECL_WATCH(7)
+VP_DECL_WATCH(8) VP_DECL_WATCH(9) VP_DECL_WATCH(10) VP_DECL_WATCH(11) VP_DECL_WATCH(12) VP_DECL_WATCH(13) VP_DECL_WATCH(14) VP_DECL_WATCH(15)
+VP_DECL_WATCH(16) VP_DECL_WATCH(17) VP_DECL_WATCH(18) VP_DECL_WATCH(19) VP_DECL_WATCH(20) VP_DECL_WATCH(21) VP_DECL_WATCH(22) VP_DECL_WATCH(23)
+VP_DECL_WATCH(24) VP_DECL_WATCH(25) VP_DECL_WATCH(26) VP_DECL_WATCH(27) VP_DECL_WATCH(28) VP_DECL_WATCH(29) VP_DECL_WATCH(30) VP_DECL_WATCH(31)
+VP_DECL_WATCH(32) VP_DECL_WATCH(33) VP_DECL_WATCH(34) VP_DECL_WATCH(35) VP_DECL_WATCH(36) VP_DECL_WATCH(37) VP_DECL_WATCH(38) VP_DECL_WATCH(39)
+VP_DECL_WATCH(40) VP_DECL_WATCH(41) VP_DECL_WATCH(42) VP_DECL_WATCH(43) VP_DECL_WATCH(44) VP_DECL_WATCH(45) VP_DECL_WATCH(46) VP_DECL_WATCH(47)
+#undef VP_DECL_WATCH
 VP_HIDDEN void vp_blob_watch(uint32_t slot, void* ctx);
 VP_HIDDEN void logLine(const char* s);
 VP_HIDDEN extern uint64_t g_tramp;
@@ -136,9 +128,12 @@ __attribute__((section(".head"), used)) VpHead g_head = {
 static_assert(offsetof(VpHead, dbg) == 56, "stub.S escribe en dbg con este offset");
 static_assert(offsetof(VpHead, turn_real) == 432, "stub.S salta por ahi");
 static_assert(sizeof(VpWatch) == 32 && offsetof(VpWatch, original) == 24, "stub.S lee la tabla con estos numeros");
-static_assert(sizeof(VpWatch) == sizeof(vp::WatchSlot) && offsetof(VpWatch, original) == offsetof(vp::WatchSlot, original) &&
+static_assert(sizeof(VpWatch) == sizeof(vp::WatchSlot) &&
+              offsetof(VpWatch, kind) == offsetof(vp::WatchSlot, kind) &&
+              offsetof(VpWatch, original) == offsetof(vp::WatchSlot, original) &&
               VP_WATCHES == vp::kWatchSlots && VP_WATCH_WANTED == vp::kWatchWanted && VP_WATCH_ON == vp::kWatchOn &&
-              VP_WATCH_FAILED == vp::kWatchFailed, "head.h y watch.h describen la misma tabla");
+              VP_WATCH_FAILED == vp::kWatchFailed && VP_WATCH_FN == vp::kWatchFunction &&
+              VP_WATCH_NATIVE == vp::kWatchNative && VP_WATCH_PATCH == vp::kWatchPatch, "head.h y watch.h describen la misma tabla");
 
 #ifdef VP_HAS_PORT
 extern "C" int sceKernelVirtualQuery(const void* address, int flags, void* info, size_t size);
@@ -213,11 +208,18 @@ uint64_t watch_address(uint64_t id) {
 
 void install_phone() {
     static const uint64_t stubs[] = {
-        (uint64_t)&vp_watch_stub_0, (uint64_t)&vp_watch_stub_1, (uint64_t)&vp_watch_stub_2,
-        (uint64_t)&vp_watch_stub_3, (uint64_t)&vp_watch_stub_4, (uint64_t)&vp_watch_stub_5,
-        (uint64_t)&vp_watch_stub_6, (uint64_t)&vp_watch_stub_7, (uint64_t)&vp_watch_stub_8,
-        (uint64_t)&vp_watch_stub_9, (uint64_t)&vp_watch_stub_10, (uint64_t)&vp_watch_stub_11,
-        (uint64_t)&vp_watch_stub_12, (uint64_t)&vp_watch_stub_13, (uint64_t)&vp_watch_stub_14, (uint64_t)&vp_watch_stub_15};
+        (uint64_t)&vp_watch_stub_0, (uint64_t)&vp_watch_stub_1, (uint64_t)&vp_watch_stub_2, (uint64_t)&vp_watch_stub_3,
+        (uint64_t)&vp_watch_stub_4, (uint64_t)&vp_watch_stub_5, (uint64_t)&vp_watch_stub_6, (uint64_t)&vp_watch_stub_7,
+        (uint64_t)&vp_watch_stub_8, (uint64_t)&vp_watch_stub_9, (uint64_t)&vp_watch_stub_10, (uint64_t)&vp_watch_stub_11,
+        (uint64_t)&vp_watch_stub_12, (uint64_t)&vp_watch_stub_13, (uint64_t)&vp_watch_stub_14, (uint64_t)&vp_watch_stub_15,
+        (uint64_t)&vp_watch_stub_16, (uint64_t)&vp_watch_stub_17, (uint64_t)&vp_watch_stub_18, (uint64_t)&vp_watch_stub_19,
+        (uint64_t)&vp_watch_stub_20, (uint64_t)&vp_watch_stub_21, (uint64_t)&vp_watch_stub_22, (uint64_t)&vp_watch_stub_23,
+        (uint64_t)&vp_watch_stub_24, (uint64_t)&vp_watch_stub_25, (uint64_t)&vp_watch_stub_26, (uint64_t)&vp_watch_stub_27,
+        (uint64_t)&vp_watch_stub_28, (uint64_t)&vp_watch_stub_29, (uint64_t)&vp_watch_stub_30, (uint64_t)&vp_watch_stub_31,
+        (uint64_t)&vp_watch_stub_32, (uint64_t)&vp_watch_stub_33, (uint64_t)&vp_watch_stub_34, (uint64_t)&vp_watch_stub_35,
+        (uint64_t)&vp_watch_stub_36, (uint64_t)&vp_watch_stub_37, (uint64_t)&vp_watch_stub_38, (uint64_t)&vp_watch_stub_39,
+        (uint64_t)&vp_watch_stub_40, (uint64_t)&vp_watch_stub_41, (uint64_t)&vp_watch_stub_42, (uint64_t)&vp_watch_stub_43,
+        (uint64_t)&vp_watch_stub_44, (uint64_t)&vp_watch_stub_45, (uint64_t)&vp_watch_stub_46, (uint64_t)&vp_watch_stub_47};
     static_assert(sizeof stubs / sizeof *stubs == vp::kWatchSlots, "una entrada por hueco (stub.S)");
     vp::watch_install(stubs, &watch_address);
     g_watches = (uint64_t)vp::watch_table();

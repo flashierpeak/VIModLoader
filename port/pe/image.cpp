@@ -12,8 +12,11 @@ constexpr size_t kCoffSize = 24, kSectionSize = 40, kDirectoryAt = 112, kImportS
 enum Directory { kExports = 0, kImports = 1, kExceptions = 3, kRelocs = 5, kTls = 9 };
 constexpr uint16_t kRelocNone = 0, kRelocDir64 = 10;
 constexpr uint64_t kByOrdinal = 1ull << 63;
+constexpr uint32_t kSecExecute = 0x20000000u, kSecWrite = 0x80000000u;
 
-struct Section { char name[8]; uint32_t virtual_size, at, raw_size, raw_at; uint8_t rest[16]; };
+struct Section { char name[8]; uint32_t virtual_size, at, raw_size, raw_at; uint8_t rest[12]; uint32_t flags; };
+static_assert(sizeof(Section) == kSectionSize, "seccion PE");
+uint32_t section_span(const Section& s) { return s.virtual_size > s.raw_size ? s.virtual_size : s.raw_size; }
 struct Dir { uint32_t at, size; };
 struct Headers {
     uint32_t image_size, header_size, entry, optional_at, section_at;
@@ -229,6 +232,38 @@ bool file_exports(const uint8_t* file, size_t size, const char* name) {
         if (text < size && size - text >= n && !memcmp(file + text, name, n)) return true;
     }
     return false;
+}
+
+bool image_section_flags(const uint8_t* base, size_t size, uint32_t rva, bool* exec, bool* writable) {
+    Headers h{};
+    if (!base || read_headers(base, size, &h) != Status::Ok) return false;
+    for (int i = 0; i < h.sections; i++) {
+        Section s;
+        if (!take(base, size, h.section_at + kSectionSize * size_t(i), &s)) break;
+        if (rva >= s.at && rva - s.at < section_span(s)) {
+            if (exec) *exec = (s.flags & kSecExecute) != 0;
+            if (writable) *writable = (s.flags & kSecWrite) != 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t image_next_section_border(const uint8_t* base, size_t size, uint32_t rva) {
+    Headers h{};
+    if (!base || read_headers(base, size, &h) != Status::Ok) return 0;
+    uint32_t best = 0;
+    const auto consider = [&](uint32_t b) {
+        if (b > rva && (!best || b < best)) best = b;
+    };
+    for (int i = 0; i < h.sections; i++) {
+        Section s;
+        if (!take(base, size, h.section_at + kSectionSize * size_t(i), &s)) break;
+        const uint32_t end = (s.at + section_span(s) + 0xfffu) & ~0xfffu;
+        consider(s.at);
+        if (end > s.at) consider(end);
+    }
+    return best;
 }
 
 }
