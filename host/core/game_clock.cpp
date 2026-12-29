@@ -22,6 +22,7 @@ struct Seen {
 constexpr int64_t kTlsRunner = -0x180;
 constexpr uint64_t kRunnerProgram = 0x08, kRunnerFromProgram = 0x18;
 constexpr int32_t kTrusted = 8;
+constexpr int32_t kWatchFrames = 120, kMayMiss = 4, kGoneFrames = 600;
 
 ClockNatives g_natives{};
 ClockStats g_stats{};
@@ -36,6 +37,18 @@ int32_t g_chosen = kNone;
 int32_t g_chosen_seen = 0;
 Seen g_seen[kSeenCap];
 size_t g_seen_count = 0;
+int32_t g_watch_start = kNone;
+int32_t g_watch_ran = 0;
+bool g_unsteady = false;
+
+// The chosen script may skip frames for minutes. While it does, whoever comes first stands in, not only those behind it.
+void watch(int32_t frame) {
+    if (g_watch_start == kNone) g_watch_start = frame, g_watch_ran = 0;
+    const int32_t passed = frame - g_watch_start;
+    if (passed < kWatchFrames) return;
+    g_unsteady = passed - g_watch_ran > kMayMiss;
+    g_watch_start = frame, g_watch_ran = 0;
+}
 
 int32_t call_int(uint64_t handler_va, uint32_t argc = 0, uint64_t arg = 0) {
     uint64_t args[2] = {arg, 0};
@@ -71,6 +84,7 @@ int32_t busiest() {
 bool elected(int32_t frame, int32_t thread) {
     if (g_chosen != kNone) {
         if (thread == g_chosen) {
+            if (g_chosen_seen != frame) g_watch_ran++;
             g_chosen_seen = frame;
             return true;
         }
@@ -122,11 +136,13 @@ bool order(int32_t frame, int32_t thread) {
     Seen* s = nullptr;
     for (size_t i = 0; i < g_seen_count; i++)
         if (g_seen[i].id == thread) s = &g_seen[i];
+    for (size_t i = 0; !s && g_seen_count == kSeenCap && i < g_seen_count; i++)   // full of scripts that ended
+        if (g_seen[i].last == kNone || frame - g_seen[i].last > kGoneFrames) *(s = &g_seen[i]) = Seen{thread, 0, kNone, 0};
     if (!s && g_seen_count < kSeenCap) *(s = &g_seen[g_seen_count++]) = Seen{thread, 0, kNone, 0};
     if (!s || s->last == frame) return false;
     s->last = frame;
     if (g_chosen_seen == frame) return s->behind++, false;
-    return s->behind >= kTrusted;
+    return g_unsteady || s->behind >= kTrusted;
 }
 void count(int32_t frame, bool stood) {
     if (g_last_frame != kNone && frame - g_last_frame > 1 && frame - g_last_frame < kLostFrames) g_stats.missed += static_cast<uint32_t>(frame - g_last_frame - 1);
@@ -152,6 +168,7 @@ bool clock_gate() {
     if (frame == g_last_frame && !g_natives.thread_active) return false;
     const int32_t thread = call_int(g_natives.this_thread);
     if (thread <= 0) return false;
+    if (g_chosen != kNone) watch(frame);
     const bool may = order(frame, thread);
     if (elected(frame, thread)) {
         if (frame == g_last_frame) return false;
@@ -186,6 +203,9 @@ void clock_reset() {
     g_chosen = kNone;
     g_chosen_seen = 0;
     g_seen_count = 0;
+    g_watch_start = kNone;
+    g_watch_ran = 0;
+    g_unsteady = false;
 }
 
 }
