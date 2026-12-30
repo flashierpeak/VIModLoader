@@ -7,7 +7,7 @@ ifeq ($(GAME_DIR),)
 $(error no se con que version del juego trabajar)
 endif
 
-VIMOD := VImodloader-beta-0.35.elf
+VIMOD := VImodloader-beta-0.36-fork.elf
 VIMOD_TMP := $(or $(TMPDIR),/tmp)/vimodloader
 VIMOD_HOST ?= $(VIMOD_TMP)/capas.bin
 VERSIONS := $(shell python3 ../tools/juego.py lista)
