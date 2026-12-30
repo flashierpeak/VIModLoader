@@ -6,7 +6,7 @@
 #define VP_KEEP_FILE 0x100000u
 #define VP_KEEP_ALL 0x1000000u
 #define VP_KEEP_COUNT 192
-#define VP_DLL_APART 0xc00000u
+#define VP_DLL_APART 0x40000u
 #define VP_DISK_NAME 96
 
 struct VpDiskHead { uint32_t magic, version, count, names; };

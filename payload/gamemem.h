@@ -104,14 +104,19 @@ static int is_ours(uint64_t page) {
         if (page >= g_ours[i].begin && page < g_ours[i].end) return 1;
     return 0;
 }
-static int page_forbidden(int pid, uint64_t page) {
+enum { MEM_SAFE = 0, MEM_XO_CODE = 1 };
+static int page_forbidden(int pid, uint64_t page, int mode) {
     int level = 0;
     intptr_t where = 0;
     const uint64_t e = page_entry(pid, page, &level, &where);
-    if (!g_only_data && !(g_page_marks & PTE_RUN_ONLY)) return 0;
+    if (!e || !(e & PTE_USER)) {
+        printf("pagina 0x%llx: %s, no la toco (0x%016llx, nivel %d)\n", (unsigned long long)page, !e ? "no esta" : "es del sistema", (unsigned long long)e, level);
+        return 1;
+    }
     const int runs = !(g_page_marks & PTE_NO_RUN), written = (e & PTE_WRITE) != 0;
-    if (e && e & PTE_USER && !(g_page_marks & PTE_RUN_ONLY) && (!runs || written || is_ours(page))) return 0;
-    printf("pagina 0x%llx: %s, no la toco (0x%016llx, nivel %d)\n", (unsigned long long)page, !e ? "no esta" : e & PTE_USER ? "es codigo" : "es del sistema", (unsigned long long)e, level);
+    if (mode == MEM_XO_CODE && (runs || is_ours(page))) return 0;
+    if (!(g_page_marks & PTE_RUN_ONLY) && (!g_only_data || !runs || written || is_ours(page))) return 0;
+    printf("pagina 0x%llx: es codigo, no la toco (0x%016llx, nivel %d)\n", (unsigned long long)page, (unsigned long long)e, level);
     return 1;
 }
 
@@ -128,12 +133,12 @@ static const char* same_chunk(int pid, uint64_t at, uint64_t physical, uint8_t* 
     return "no coincide";
 }
 
-static uint64_t physical_page(int pid, uint64_t page) {
+static uint64_t physical_page_mode(int pid, uint64_t page, int mode) {
     static uint8_t seen[CHECK_CHUNK], real[CHECK_CHUNK];
     uint64_t first = 0;
     int blank = 1;
     for (uint64_t at = 0; at < GAME_PAGE; at += CHECK_CHUNK)
-        if (page_forbidden(pid, page + at)) return 0;
+        if (page_forbidden(pid, page + at, mode)) return 0;
     for (uint64_t at = 0; at < GAME_PAGE; at += CHECK_CHUNK) {
         const uint64_t physical = frame_of(pid, page + at);
         uint64_t theirs = 0, left = 0;
@@ -153,6 +158,7 @@ static uint64_t physical_page(int pid, uint64_t page) {
     else if (g_proven != pid) { printf("pagina 0x%llx: vacia, no se puede comprobar\n", (unsigned long long)page); return 0; }
     return first;
 }
+static uint64_t physical_page(int pid, uint64_t page) { return physical_page_mode(pid, page, MEM_SAFE); }
 
 #define NO_EXECUTE 0x80u
 static int page_set_execute(int pid, uint64_t at, uint64_t size, int allowed) {
@@ -172,9 +178,9 @@ static int page_set_execute(int pid, uint64_t at, uint64_t size, int allowed) {
     if (allowed && g_ours_count < OURS_MAX) g_ours[g_ours_count].begin = first, g_ours[g_ours_count++].end = first + size;
     return 0;
 }
-static int mem_write(int pid, uint64_t addr, const void* src, size_t n) {
+static int mem_write_mode(int pid, uint64_t addr, const void* src, size_t n, int mode) {
     for (const uint8_t* p = src; n;) {
-        const uint64_t page = addr & ~(GAME_PAGE - 1), inside = addr - page, physical = physical_page(pid, page);
+        const uint64_t page = addr & ~(GAME_PAGE - 1), inside = addr - page, physical = physical_page_mode(pid, page, mode);
         const size_t chunk = n > GAME_PAGE - inside ? GAME_PAGE - inside : n;
         for (size_t at = 0; physical && at < chunk; at += CHECK_CHUNK)
             if (kernel_copyin(p + at, KERNEL_ADDRESS_DMAP_BASE + (intptr_t)(physical + inside + at), chunk - at > CHECK_CHUNK ? CHECK_CHUNK : chunk - at)) return -1;
@@ -182,6 +188,33 @@ static int mem_write(int pid, uint64_t addr, const void* src, size_t n) {
         p += chunk, addr += chunk, n -= chunk;
     }
     return 0;
+}
+static int mem_write(int pid, uint64_t addr, const void* src, size_t n) { return mem_write_mode(pid, addr, src, n, MEM_SAFE); }
+static int mem_write_verify(int pid, uint64_t addr, const void* src, size_t n, int mode) {
+    if (mem_write_mode(pid, addr, src, n, mode)) return -1;
+    const uint8_t* p = src;
+    uint8_t chk[CHECK_CHUNK];
+    while (n) {
+        const size_t chunk = n > sizeof chk ? sizeof chk : n;
+        if (mem_read(pid, addr, chk, chunk)) return -2;
+        if (memcmp(chk, p, chunk)) return -3;
+        p += chunk, addr += chunk, n -= chunk;
+    }
+    return 0;
+}
+static void mem_drain_ring(int pid, uint64_t buf_va, uint32_t size, uint64_t head, uint64_t* seen, void (*emit)(const char*, size_t)) {
+    if (head <= *seen) return;
+    if (head - *seen > size) *seen = head - size;
+    while (*seen < head) {
+        char b[512];
+        const uint64_t at = *seen % size;
+        uint64_t n = head - *seen;
+        if (n > sizeof b) n = sizeof b;
+        if (n > size - at) n = size - at;
+        if (mem_read(pid, buf_va + at, b, (size_t)n)) break;
+        emit(b, (size_t)n);
+        *seen += n;
+    }
 }
 
 struct Region { uint64_t begin, end; int protection; };

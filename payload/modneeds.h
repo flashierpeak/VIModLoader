@@ -16,8 +16,9 @@ static int need_machine(const char* name) {
 }
 
 static int need_given(const char* dll) {
+    if (is_builtin_dll(dll)) return 1;
     static const char* const kStarts[] = {"api-ms-", "ext-ms-", "d3d", "dxgi", "xinput", "xaudio", "x3daudio", "vcruntime", "msvcp", "msvcr", "concrt", "ucrtbase", "mfplat", "mfreadwrite", "winmm", "bcrypt", "crypt", "gdi", "ole"};
-    static const char* const kNames[] = {"vicehook.dll", "vise_core.dll", "kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "advapi32.dll", "shell32.dll", "shlwapi.dll", "shcore.dll",
+    static const char* const kNames[] = {"kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "advapi32.dll", "shell32.dll", "shlwapi.dll", "shcore.dll",
         "comctl32.dll", "comdlg32.dll", "combase.dll", "ws2_32.dll", "wsock32.dll", "wininet.dll", "winhttp.dll", "urlmon.dll", "iphlpapi.dll", "dnsapi.dll", "version.dll", "psapi.dll", "dbghelp.dll",
         "imagehlp.dll", "imm32.dll", "dwmapi.dll", "dwrite.dll", "d2d1.dll", "uxtheme.dll", "hid.dll", "setupapi.dll", "cfgmgr32.dll", "dinput8.dll", "dsound.dll", "opengl32.dll", "secur32.dll",
         "rpcrt4.dll", "userenv.dll", "powrprof.dll", "windowscodecs.dll", "propsys.dll", "avrt.dll", "msacm32.dll", "msimg32.dll", "wintrust.dll", "wtsapi32.dll", "mscoree.dll", "game.exe"};

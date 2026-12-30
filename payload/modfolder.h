@@ -34,6 +34,7 @@ struct ModSet {
     struct ModPicture { char* name; char* path; int w, h; }* pictures;
     int picture_count;
     int loose;
+    int quiet;
 };
 
 static void mod_forget(struct ModFile* f) { free(f->name), free(f->path), view_free(&f->view); }
@@ -59,12 +60,27 @@ static int is_pack_part(const char* s) {
     static const char* const kEnds[] = {".o6tail", ".o6meta", "opensix-lite.txt"};
     return name_in(s, kEnds, 3) || strstr(s, ".o6tail.part");
 }
-static int is_pc_tool(const char* path) {
-    static const char* const kNames[] = {"ViceHook.dll", "vise_core.dll", "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll", "dinput8.dll", "winmm.dll", "version.dll"};
+static const char* base_name(const char* path) {
     const char* const slash = strrchr(path, '/');
-    const char* const name = slash ? slash + 1 : path;
+    return slash ? slash + 1 : path;
+}
+static int is_builtin_dll(const char* name) {
+    static const char* const kBuiltins[] = {"ViceHook.dll", "vise_core.dll", "UiKit.dll"};
+    for (size_t i = 0; i < sizeof kBuiltins / sizeof kBuiltins[0]; i++)
+        if (!strcasecmp(name, kBuiltins[i])) return 1;
+    return 0;
+}
+static int is_pc_tool(const char* path) {
+    static const char* const kNames[] = {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll", "dinput8.dll", "winmm.dll", "version.dll"};
+    const char* const name = base_name(path);
+    if (is_builtin_dll(name)) return 1;
     for (size_t i = 0; i < sizeof kNames / sizeof kNames[0]; i++) if (!strcasecmp(name, kNames[i])) return 1;
     return 0;
+}
+static void pc_tool_note(const struct ModSet* s, const char* path) {
+    if (s->quiet) return;
+    if (is_builtin_dll(base_name(path))) printf("mods: %s ya viene integrada\n", path);
+    else printf("mods: %s es del PC, aqui sobra: no se carga\n", path);
 }
 static int is_useless(const char* s) {
     static const char* const kEnds[] = {".exe", ".zip", ".rar", ".7z", ".pdb", ".lib", ".log", ".md"};
@@ -97,7 +113,7 @@ static void mods_note(struct ModSet* s, const char* path, const char* name, cons
     }
     struct ModFile* const f = &s->list[s->count];
     *f = (struct ModFile){strdup(name), strdup(path), (uint64_t)st->st_size, windows_time(st), s->count, MOD_KEEP, 0, 0, {0}, 0, 0};
-    if (strlen(name) >= MOD_NAME || !f->name || !f->path) { printf("mods: %s se queda fuera\n", name); s->skipped++, free(f->name), free(f->path); return; }
+    if (strlen(name) >= MOD_NAME || !f->name || !f->path) { if (!s->quiet) printf("mods: %s se queda fuera\n", name); s->skipped++, free(f->name), free(f->path); return; }
     s->count++;
 }
 
@@ -106,18 +122,20 @@ static int is_root_name(const char* s) { return !strcasecmp(s, "mods") || !strca
 
 static const char* root_as(const char* s) { return !strcasecmp(s, "asi") ? "mods" : s; }
 
-static int mods_any(const char* folder) {
+static int mods_any_in(const char* folder, int top) {
     char inner[1100];
     DIR* const d = opendir(folder);
     int any = 0;
     for (const struct dirent* e; d && !any && (e = readdir(d));) {
         if (e->d_name[0] == '.') continue;
         snprintf(inner, sizeof inner, "%s/%s", folder, e->d_name);
-        any = strcasecmp(e->d_name, "mods") || mods_any(inner);
+        if (top && !strcasecmp(e->d_name, "rpf") && is_folder(inner)) continue;
+        any = strcasecmp(e->d_name, "mods") || mods_any_in(inner, 0);
     }
     if (d) closedir(d);
     return any;
 }
+static int mods_any(const char* folder) { return mods_any_in(folder, 1); }
 
 static int by_name(const void* a, const void* b) { return strcmp(*(char* const*)a, *(char* const*)b); }
 
@@ -154,7 +172,7 @@ static void mods_walk(struct ModSet* s, const char* path, const char* as, int de
             snprintf(below, sizeof below, "%s/", name);
             if (depth < MOD_DEPTH) mods_walk(s, full, below, depth + 1);
         } else if (!is_useless(name)) mods_note(s, full, name, &st);
-        else if (is_pc_tool(name)) printf("mods: %s es del PC, aqui sobra: no se carga\n", name);
+        else if (is_pc_tool(name)) pc_tool_note(s, name);
     }
     for (int i = 0; i < n; i++) free(names[i]);
     free(names);
@@ -193,14 +211,15 @@ static void mods_add(struct ModSet* s, const char* folder) {
         struct stat st;
         snprintf(path, sizeof path, "%s/%s", folder, names[i]);
         if (stat(path, &st)) { s->skipped++; continue; }
+        if (S_ISDIR(st.st_mode) && !strcasecmp(names[i], "rpf")) continue;
         if (S_ISDIR(st.st_mode) && !is_root_name(names[i]) && is_mod_folder(path)) { mods_walk(s, path, "", 1); continue; }
         if (S_ISDIR(st.st_mode)) {
             const char* const as = root_as(names[i]);
             snprintf(name, sizeof name, "%s%s/", is_root_name(as) ? "" : "mods/", as);
             mods_walk(s, path, name, 1);
         } else if (is_picture(names[i]) || is_useless(names[i])) {
-            if (name_ends(names[i], ".zip") || name_ends(names[i], ".rar") || name_ends(names[i], ".7z")) printf("mods: %s hay que descomprimirlo\n", names[i]);
-            if (is_pc_tool(names[i])) printf("mods: %s es del PC, aqui sobra: no se carga\n", names[i]);
+            if (!s->quiet && (name_ends(names[i], ".zip") || name_ends(names[i], ".rar") || name_ends(names[i], ".7z"))) printf("mods: %s hay que descomprimirlo\n", names[i]);
+            if (is_pc_tool(names[i])) pc_tool_note(s, names[i]);
         } else {
             snprintf(name, sizeof name, "mods/%s", names[i]);
             mods_note(s, path, name, &st);
@@ -231,7 +250,7 @@ static void mods_dll(struct ModSet* s, struct ModFile* f) {
     if (f->where == MOD_KEEP) s->dll_room += room;
     s->mods++;
     const size_t used = strlen(s->names);
-    snprintf(s->names + used, sizeof s->names - used, "%s%s", used ? ", " : "", strrchr(f->name, '/') + 1);
+    snprintf(s->names + used, sizeof s->names - used, "%s%s", used ? ", " : "", base_name(f->name));
 }
 
 static void mods_choose(struct ModSet* s) {
@@ -385,7 +404,7 @@ static void mods_share(struct ModSet* s) {
     mods_choose(s);
     for (int i = 0; i < s->count; i++) {
         struct ModFile* const f = &s->list[i];
-        if (is_mod_file(f->name) && f->where != MOD_OUT) f->asks = file_says(f->path, "createTexture") || file_says(f->path, "vise.ui.draw_image"), s->wants_images |= f->asks;
+        if (is_mod_file(f->name) && f->where != MOD_OUT) f->asks = file_says(f->path, "createTexture") || file_says(f->path, "uiCreateTexture") || file_says(f->path, "vise.ui.draw_image"), s->wants_images |= f->asks;
     }
     for (int i = 0; i < s->count; i++) {
         struct ModFile* const f = &s->list[i];

@@ -7,7 +7,7 @@ namespace vp {
 constexpr size_t kQueueCap = 64;
 constexpr uint32_t kFallbackHz = 60;
 constexpr size_t kScriptStackSize = 256 * 1024;
-constexpr size_t kScriptStackBig = 512 * 1024;
+constexpr size_t kScriptStackBig = 256 * 1024;
 constexpr int kMaxScripts = 32;
 constexpr uint32_t kStallFrames = 5;
 
@@ -59,6 +59,7 @@ bool tick_borrow(uint32_t (*real_ms)(), uint32_t ms, WorkFn work, void* user);
 
 bool script_alive();
 bool in_script();
+bool script_stack_bounds(uint64_t* low, uint64_t* high);
 
 bool vpWait(uint32_t ms);
 constexpr int kRounds = 2;

@@ -611,6 +611,7 @@ int pose_retouch(bool (*brush)(const PoseSheet& sheet)) {
     return n;
 }
 PoseStats pose_stats() { return g_stats; }
+uint64_t pose_bone_fn() { return g_game.bone_of; }
 PoseKept pose_kept() {
     PoseKept r = {};
     if (!g_sitters) return r;

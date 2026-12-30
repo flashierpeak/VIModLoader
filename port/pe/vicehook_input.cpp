@@ -32,20 +32,10 @@ void keys_remove(KeyFn fn) {
 }
 void block_key(int) {}
 
-char letter_of(uint32_t vk) {
-    if (vk >= 'A' && vk <= 'Z') return static_cast<char>(vk + 32);
-    if ((vk >= '0' && vk <= '9') || vk == ' ') return static_cast<char>(vk);
-    if (vk >= 0x60 && vk <= 0x69) return static_cast<char>('0' + vk - 0x60);
-    static constexpr struct { uint8_t vk; char c; } kSigns[] = {{0x6A, '*'}, {0x6B, '+'}, {0x6D, '-'}, {0x6E, '.'}, {0x6F, '/'}, {0xBA, ';'}, {0xBB, '='}, {0xBC, ','},
-        {0xBD, '-'}, {0xBE, '.'}, {0xBF, '/'}, {0xC0, '`'}, {0xDB, '['}, {0xDC, '\\'}, {0xDD, ']'}, {0xDE, '\''}};
-    for (const auto& s : kSigns)
-        if (s.vk == vk) return s.c;
-    return 0;
-}
 int key_text(uint32_t vk, char* out, int cap) {
     constexpr uint32_t kPacket = 0xE7;
     if (vk == kPacket) return host_key_text(vk, out, cap);
-    char text[2] = {letter_of(vk), 0};
+    char text[2] = {vk_to_ascii(vk, false), 0};
     if (text[0] && (host_key(vk) & 0x8000)) text[0] = 0;
     return give_text(text, out, cap);
 }

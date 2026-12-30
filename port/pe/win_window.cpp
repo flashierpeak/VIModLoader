@@ -9,21 +9,21 @@ namespace {
 
 using Proc = MsFn<int64_t, void*, uint32_t, uint64_t, int64_t>;
 constexpr int kClasses = 24, kWindows = 24, kQueue = 128, kName = 64, kProps = 32;
-constexpr uint32_t kErrNoClass = 1407, kErrClassExists = 1410, kErrBadWindow = 1400;
+constexpr uint32_t kErrNoClass = 1407, kErrClassExists = 1410, kErrBadWindow = 1400, kVisible = 0x10000000;
 enum : uint32_t { kCreate = 0x1, kDestroy = 0x2, kNcCreate = 0x81, kQuit = 0x12 };
 
 struct Class { wchar_t name[kName]; Proc proc; void* cursor; };
 struct Window {
-    bool used, visible;
+    bool used;
     Class* cls;
-    uint32_t thread;
+    uint32_t thread, style, ex_style;
     int x, y, w, h;
     int surface;
     float opacity;
-    int64_t user;
+    int64_t user, id;
     Proc proc;
-    uint32_t style, extra;
 };
+bool is_visible(const Window& w) { return (w.style & kVisible) != 0; }
 struct Prop { const Window* window; wchar_t name[kName]; void* value; };
 struct Message { void* window; uint32_t what, pad; uint64_t w; int64_t l; uint32_t time; int32_t x, y; uint32_t extra; };
 static_assert(sizeof(Message) == 48, "MSG");
@@ -61,7 +61,8 @@ void desktop(int* w, int* h) {
 }
 Window* find(void* h) {
     if (h == &g_game) {
-        g_game.used = g_game.visible = true;
+        g_game.used = true;
+        g_game.style |= kVisible;
         desktop(&g_game.w, &g_game.h);
         return &g_game;
     }
@@ -79,7 +80,7 @@ void place(const Window& w) {
     desktop(&dw, &dh);
     if (w.surface < 0 || dw <= 0 || dh <= 0) return;
     const float sx = 1.f / static_cast<float>(dw), sy = 1.f / static_cast<float>(dh);
-    host_surface_place(w.surface, static_cast<float>(w.x) * sx, static_cast<float>(w.y) * sy, static_cast<float>(w.w) * sx, static_cast<float>(w.h) * sy, w.visible ? w.opacity : 0.f);
+    host_surface_place(w.surface, static_cast<float>(w.x) * sx, static_cast<float>(w.y) * sy, static_cast<float>(w.w) * sx, static_cast<float>(w.h) * sy, is_visible(w) ? w.opacity : 0.f);
 }
 
 struct ClassW { uint32_t style; Proc proc; int extra[2]; void *module, *icon, *cursor, *brush; const wchar_t *menu, *name; };
@@ -118,16 +119,15 @@ int64_t DefWindowProcW(void* h, uint32_t what, uint64_t, int64_t) {
 }
 
 int DestroyWindow(void* h);
-void* CreateWindowExW(uint32_t extra, const wchar_t* cls, const wchar_t* name, uint32_t style, int x, int y, int w, int h, void* parent, void* menu, void* module, void* param) {
-    constexpr uint32_t kVisible = 0x10000000;
+void* CreateWindowExW(uint32_t ex_style, const wchar_t* cls, const wchar_t* name, uint32_t style, int x, int y, int w, int h, void* parent, void* menu, void* module, void* param) {
     constexpr int kDefault = INT32_MIN;
     Class* const c = class_of(cls);
     mouse_register();
     if (!c) return set_error(kErrNoClass), nullptr;
     for (Window& n : g_windows) {
         if (n.used) continue;
-        n = Window{true, (style & kVisible) != 0, c, thread_now()->id, x == kDefault ? 0 : x, y == kDefault ? 0 : y, w == kDefault ? 0 : w, h == kDefault ? 0 : h, -1, 1.f, 0, c->proc, style, extra};
-        const struct { void *param, *module, *menu, *parent; int h, w, y, x; uint32_t style; const wchar_t *name, *cls; uint32_t extra; } made = {param, module, menu, parent, h, w, y, x, style, name, cls, 0};
+        n = Window{true, c, thread_now()->id, style, ex_style, x == kDefault ? 0 : x, y == kDefault ? 0 : y, w == kDefault ? 0 : w, h == kDefault ? 0 : h, -1, 1.f, 0, reinterpret_cast<int64_t>(menu), c->proc};
+        const struct { void *param, *module, *menu, *parent; int h, w, y, x; uint32_t style; const wchar_t *name, *cls; uint32_t extra; } made = {param, module, menu, parent, h, w, y, x, style, name, cls, ex_style};
         if (c->proc && (!c->proc(&n, kNcCreate, 0, reinterpret_cast<int64_t>(&made)) || c->proc(&n, kCreate, 0, reinterpret_cast<int64_t>(&made)) == -1)) return DestroyWindow(&n), nullptr;
         static int told;
         if (told < 12) told++, logf("[pe] ventana de %dx%d en %d,%d", n.w, n.h, n.x, n.y);
@@ -140,7 +140,7 @@ int DestroyWindow(void* h) {
     Window* const w = h == &g_game ? nullptr : need(h);
     if (!w) return 0;
     if (w->surface >= 0) host_surface_close(w->surface);
-    w->surface = -1, w->visible = false;
+    w->surface = -1, w->style &= ~kVisible;
     if (g_front == w) g_front = &g_game;
     if (g_capture == w) g_capture = nullptr;
     if (w->proc) w->proc(w, kDestroy, 0, 0);
@@ -152,14 +152,15 @@ int DestroyWindow(void* h) {
     return 1;
 }
 int IsWindow(void* h) { return find(h) != nullptr; }
-int IsWindowVisible(void* h) { const Window* const w = find(h); return w && w->visible; }
+int IsWindowVisible(void* h) { const Window* const w = find(h); return w && is_visible(*w); }
 int IsIconic(void*) { return 0; }
 int ShowWindow(void* h, int how) {
     Window* const w = need(h);
     if (!w || w == &g_game) return w != nullptr;
-    const bool before = w->visible;
-    w->visible = how != 0;
-    if (!w->visible && g_front == w) g_front = &g_game;
+    const bool before = is_visible(*w);
+    if (how) w->style |= kVisible;
+    else w->style &= ~kVisible;
+    if (!how && g_front == w) g_front = &g_game;
     place(*w);
     return before;
 }
@@ -169,11 +170,14 @@ int SetWindowPos(void* h, void* after, int x, int y, int cx, int cy, uint32_t fl
     if (!w || w == &g_game) return w != nullptr;
     if (!(flags & kNoMove)) w->x = x, w->y = y;
     if (!(flags & kNoSize)) w->w = cx, w->h = cy;
-    if (flags & kShow) w->visible = true;
-    if (flags & kHide) w->visible = false;
+    if (flags & kShow) w->style |= kVisible;
+    if (flags & kHide) {
+        w->style &= ~kVisible;
+        if (g_front == w) g_front = &g_game;
+    }
     const int64_t where = reinterpret_cast<int64_t>(after);
     if (!(flags & kNoOrder) && (where == 0 || where == -1) && w->surface >= 0) host_surface_raise(w->surface);
-    if (!(flags & (kNoActivate | kHide)) && w->visible) g_front = w;
+    if (!(flags & (kNoActivate | kHide)) && is_visible(*w)) g_front = w;
     place(*w);
     return 1;
 }
@@ -217,40 +221,60 @@ int GetClassNameW(void* h, wchar_t* out, int cap) {
 uint32_t GetWindowThreadProcessId(void* h, uint32_t* process) {
     const Window* const w = need(h);
     if (!w) return 0;
-    if (process) *process = 1;
+    if (process) *process = process_id();
     return w == &g_game ? thread_game()->id : w->thread;
 }
-void* GetForegroundWindow() { return find(g_front) ? g_front : &g_game; }
+void* GetForegroundWindow() {
+    const Window* const w = find(g_front);
+    return w && is_visible(*w) ? g_front : &g_game;
+}
 int SetForegroundWindow(void* h) {
     Window* const w = need(h);
-    if (!w || !w->visible) return 0;
+    if (!w || !is_visible(*w)) return 0;
     g_front = w;
     return 1;
 }
-constexpr int kUserData = -21, kProcedure = -4, kStyle = -16, kExtraStyle = -20;
+constexpr int kProcedure = -4, kId = -12, kStyle = -16, kExStyle = -20, kUserData = -21;
 uint32_t style_of(const Window* w) {
-    constexpr uint32_t kPopup = 0x80000000, kShown = 0x10000000;
-    return ((w == &g_game ? kPopup : w->style) & ~kShown) | (w->visible ? kShown : 0);
+    constexpr uint32_t kPopup = 0x80000000;
+    return w == &g_game ? (kPopup | (is_visible(*w) ? kVisible : 0)) : w->style;
 }
 int64_t GetWindowLongPtrW(void* h, int what) {
     const Window* const w = need(h);
     if (!w) return 0;
-    if (what == kStyle) return static_cast<int64_t>(style_of(w));
-    if (what == kExtraStyle) return static_cast<int64_t>(w->extra);
-    if (what != kUserData && what != kProcedure) return 0;
-    if (what == kUserData) return w->user;
-    return w->proc ? reinterpret_cast<int64_t>(w->proc) : reinterpret_cast<int64_t>(find_windows("DefWindowProcW"));
+    switch (what) {
+    case kUserData: return w->user;
+    case kProcedure: return w->proc ? reinterpret_cast<int64_t>(w->proc) : reinterpret_cast<int64_t>(find_windows("DefWindowProcW"));
+    case kStyle: return static_cast<int64_t>(style_of(w));
+    case kExStyle: return static_cast<int64_t>(w->ex_style);
+    case kId: return w->id;
+    default: return 0;
+    }
 }
+int32_t GetWindowLongW(void* h, int what) { return static_cast<int32_t>(GetWindowLongPtrW(h, what)); }
 int64_t SetWindowLongPtrW(void* h, int what, int64_t v) {
     const int64_t before = GetWindowLongPtrW(h, what);
     Window* const w = find(h);
-    if (w && what == kUserData) w->user = v;
-    if (w && what == kStyle) w->style = static_cast<uint32_t>(v);
-    if (w && what == kExtraStyle) w->extra = static_cast<uint32_t>(v);
-    if (w && what == kProcedure) w->proc = reinterpret_cast<Proc>(v);
+    if (!w) return 0;
+    switch (what) {
+    case kUserData: w->user = v; break;
+    case kProcedure: w->proc = reinterpret_cast<Proc>(v); break;
+    case kStyle: {
+        const bool was = is_visible(*w);
+        w->style = static_cast<uint32_t>(v);
+        if (w != &g_game && was != is_visible(*w)) {
+            if (!is_visible(*w) && g_front == w) g_front = &g_game;
+            place(*w);
+        }
+        break;
+    }
+    case kExStyle: w->ex_style = static_cast<uint32_t>(v); break;
+    case kId: w->id = v; break;
+    default: break;
+    }
     return before;
 }
-int32_t GetWindowLongW(void* h, int what) { return static_cast<int32_t>(GetWindowLongPtrW(h, what)); }
+int32_t SetWindowLongW(void* h, int what, int32_t v) { return static_cast<int32_t>(SetWindowLongPtrW(h, what, v)); }
 int64_t CallWindowProcW(Proc proc, void* h, uint32_t what, uint64_t w, int64_t l) { return proc ? proc(h, what, w, l) : 0; }
 
 Prop* prop_of(const Window* w, const wchar_t* name) {
@@ -303,7 +327,7 @@ int UpdateLayeredWindow(void* h, void*, const int32_t* at, const int32_t* size, 
     }
     if (w->surface < 0) return answer(false, kErrNoMemory);
     const int surface = w->surface;
-    for (int i = 0; w->visible && i < kTurns && host_surface_pending(surface); i++)
+    for (int i = 0; is_visible(*w) && i < kTurns && host_surface_pending(surface); i++)
         if (!thread_yield(0)) break;
     if (!w->used || w->surface != surface) return answer(false, kErrBadWindow);
     const bool ok = host_surface_put(surface, b.px + static_cast<int64_t>(y) * b.stride + x, w->w, w->h, b.stride, &thread_breathe);
@@ -440,7 +464,7 @@ int ReleaseCapture() { return g_capture = nullptr, 1; }
 uint32_t GetDpiForWindow(void*) { return 96; }
 uint32_t GetDpiForSystem() { return 96; }
 
-bool on_screen(const Window& w) { return w.used && w.visible && w.surface >= 0 && w.opacity > 0; }
+bool on_screen(const Window& w) { return w.used && is_visible(w) && w.surface >= 0 && w.opacity > 0; }
 bool mouse_wanted() {
     if (!window_has_focus()) return false;
     for (const Window& w : g_windows)
@@ -449,7 +473,7 @@ bool mouse_wanted() {
 }
 Window* window_at(int x, int y) {
     const auto holds = [x, y](const Window& w) { return x >= w.x && y >= w.y && x < w.x + w.w && y < w.y + w.h; };
-    if (g_front != &g_game && g_front->visible && holds(*g_front)) return g_front;
+    if (g_front != &g_game && is_visible(*g_front) && holds(*g_front)) return g_front;
     for (Window& w : g_windows)
         if (on_screen(w) && holds(w)) return &w;
     return nullptr;
@@ -576,7 +600,7 @@ const Row kRows[] = {
     VP_ROW(SetWindowsHookExW), VP_ROW(UnhookWindowsHookEx), VP_ROW(CallNextHookEx),
     VP_ROW(IsWindow), VP_ROW(IsWindowVisible), VP_ROW(IsIconic), VP_ROW(ShowWindow), VP_ROW(SetWindowPos), VP_ROW(GetClientRect), VP_ROW(GetWindowRect),
     VP_ROW(ClientToScreen), VP_ROW(ScreenToClient), VP_ROW(EnumWindows), VP_ROW(GetClassNameW), VP_ROW(GetWindowThreadProcessId), VP_ROW(GetForegroundWindow),
-    VP_ROW(SetForegroundWindow), VP_ROW(GetWindowLongPtrW), VP_ROW(SetWindowLongPtrW), VP_ROW(CallWindowProcW), VP_ROW(GetWindowLongW), VP_ROW(FindWindowExW),
+    VP_ROW(SetForegroundWindow), VP_ROW(GetWindowLongPtrW), VP_ROW(GetWindowLongW), VP_ROW(SetWindowLongPtrW), VP_ROW(SetWindowLongW), VP_ROW(CallWindowProcW), VP_ROW(FindWindowExW),
     VP_ROW(GetWindowRgn), VP_ROW(SetWindowRgn), VP_ROW(EqualRect), VP_ROW(GetMessageTime), VP_ROW(SetThreadDpiAwarenessContext), VP_ROW(GetGUIThreadInfo),
     VP_ROW(MonitorFromWindow), VP_ROW(GetMonitorInfoW),
     VP_ROW(GetPropW), VP_ROW(SetPropW), VP_ROW(RemovePropW), VP_ROW(SetLayeredWindowAttributes), VP_ROW(UpdateLayeredWindow), VP_ROW(UpdateLayeredWindowIndirect),
@@ -590,6 +614,7 @@ const Table kTable = table_of(kRows);
 }
 
 const Table* window_table() { return &kTable; }
+void* window_foreground() { return GetForegroundWindow(); }
 int window_mouse_button(int vk) {
     const uint32_t bit = vk == 1 ? 1u : 2u;
     const int state = (g_buttons & bit ? 0x8000 : 0) | (g_clicked & bit ? 1 : 0);
@@ -597,7 +622,7 @@ int window_mouse_button(int vk) {
     return state;
 }
 bool window_shift() { return g_shift; }
-bool window_has_focus() { return g_front != &g_game && g_front->used && g_front->visible; }
+bool window_has_focus() { return g_front != &g_game && g_front->used && is_visible(*g_front); }
 bool window_in_charge() {
     if (!window_has_focus()) return false;
     int w, h;

@@ -11,6 +11,9 @@ struct Timed {
     Cost& cost;
     const uint64_t from = __builtin_ia32_rdtsc();
     explicit Timed(TurnCost c) : cost(g_turn_costs[c]) {}
-    ~Timed() { cost.ticks += __builtin_ia32_rdtsc() - from, cost.calls++; }
+    ~Timed() {
+        __atomic_fetch_add(&cost.ticks, __builtin_ia32_rdtsc() - from, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&cost.calls, 1u, __ATOMIC_RELAXED);
+    }
 };
 }

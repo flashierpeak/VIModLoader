@@ -38,6 +38,7 @@ enum class PoseResult { Ok, Nobody, NoBone, Full, Off };
 
 void pose_install(const PoseGame& game);
 bool pose_possible();
+uint64_t pose_bone_fn();
 uint32_t pose_bones(const WorldRef& ped);
 uint32_t pose_bone_of(const WorldRef& ped, int32_t tag);
 PoseResult pose_set(uint64_t owner, const WorldRef& ped, uint32_t bone, const int32_t* tag, const BoneWish& wish, uint32_t ms);

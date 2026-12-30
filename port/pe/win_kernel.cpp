@@ -37,6 +37,25 @@ void* HeapReAlloc(void* heap, uint32_t flags, void* old, uint64_t n) {
 }
 uint64_t HeapSize(void*, uint32_t, const void* p) { return (static_cast<const Block*>(p) - 1)->size; }
 void* GetProcessHeap() { return kHeap; }
+void* HeapCreate(uint32_t, uint64_t, uint64_t) { return kHeap; }
+int HeapDestroy(void*) { return 1; }
+struct MemoryStatusEx {
+    uint32_t length, load;
+    uint64_t total_phys, avail_phys, total_page, avail_page, total_virt, avail_virt, avail_ext;
+};
+static_assert(sizeof(MemoryStatusEx) == 64, "MEMORYSTATUSEX");
+int GlobalMemoryStatusEx(MemoryStatusEx* out) {
+    if (!out || out->length < sizeof(MemoryStatusEx)) return answer(false, kErrBadParameter);
+    out->load = 50;
+    out->total_phys = 16ull << 30;
+    out->avail_phys = 4ull << 30;
+    out->total_page = 16ull << 30;
+    out->avail_page = 4ull << 30;
+    out->total_virt = 128ull << 40;
+    out->avail_virt = 128ull << 40;
+    out->avail_ext = 0;
+    return 1;
+}
 
 uint64_t file_time() {
     constexpr uint64_t kFrom1601 = 11644473600ull;
@@ -61,10 +80,10 @@ void GetSystemInfo(SystemInfo* out) { *out = {9, 0x1000, 0x10000, 0x7ffffffeffff
 uint64_t GetTickCount64() { return clock_ms(); }
 uint32_t GetTickCount() { return clock_ms(); }
 
-uint32_t GetLastError() { return thread_now()->last_error; }
+uint32_t GetLastError() { return thread_last_error(); }
 void SetLastError(uint32_t e) { set_error(e); }
 void* GetCurrentProcess() { return reinterpret_cast<void*>(~0ull); }
-uint32_t GetCurrentProcessId() { return 1; }
+uint32_t GetCurrentProcessId() { return process_id(); }
 int GetExitCodeProcess(void*, uint32_t* out) { return *out = 259, 1; }
 int TerminateProcess(void*, uint32_t code) {
     logf("[pe] el mod quiere cerrar el juego (codigo %#x)", code);
@@ -96,6 +115,12 @@ wchar_t g_no_environment[2];
 wchar_t* GetEnvironmentStringsW() { return g_no_environment; }
 int FreeEnvironmentStringsW(wchar_t*) { return 1; }
 
+wchar_t* lstrcpyW(wchar_t* dst, const wchar_t* src) {
+    if (!dst || !src) return nullptr;
+    wchar_t* p = dst;
+    while ((*p++ = *src++) != 0) {}
+    return dst;
+}
 int lstrlenW(const wchar_t* s) {
     int n = 0;
     while (s && s[n]) n++;
@@ -119,7 +144,7 @@ uint32_t FormatMessageW(uint32_t, const void*, uint32_t code, uint32_t, wchar_t*
 }
 
 const Row kRows[] = {
-    VP_ROW(HeapAlloc), VP_ROW(HeapFree), VP_ROW(HeapReAlloc), VP_ROW(HeapSize), VP_ROW(GetProcessHeap),
+    VP_ROW(HeapAlloc), VP_ROW(HeapFree), VP_ROW(HeapReAlloc), VP_ROW(HeapSize), VP_ROW(GetProcessHeap), VP_ROW(HeapCreate), VP_ROW(HeapDestroy), VP_ROW(GlobalMemoryStatusEx),
     VP_ROW(CompareFileTime), VP_ROW(GetTimeZoneInformation), VP_ROW(GetSystemInfo), VP_ROW_AS("GetNativeSystemInfo", GetSystemInfo), VP_ROW(GetSystemTimeAsFileTime), VP_ROW_AS("GetSystemTimePreciseAsFileTime", GetSystemTimeAsFileTime),
     VP_ROW(QueryPerformanceFrequency), VP_ROW(QueryPerformanceCounter), VP_ROW(GetTickCount64), VP_ROW(GetTickCount),
     VP_ROW(GetLastError), VP_ROW(SetLastError), VP_ROW(GetCurrentProcess), VP_ROW(GetCurrentProcessId),
@@ -128,7 +153,7 @@ const Row kRows[] = {
     VP_ROW(IsProcessorFeaturePresent), VP_ROW(IsDebuggerPresent),
     VP_ROW(SetUnhandledExceptionFilter), VP_ROW(GetStdHandle), VP_ROW(GetConsoleMode), VP_ROW(GetConsoleOutputCP),
     VP_ROW(OutputDebugStringA), VP_ROW(OutputDebugStringW), VP_ROW(GetEnvironmentStringsW),
-    VP_ROW(FreeEnvironmentStringsW), VP_ROW(lstrlenW), VP_ROW(CompareStringOrdinal), VP_ROW(FormatMessageW),
+    VP_ROW(FreeEnvironmentStringsW), VP_ROW(lstrcpyW), VP_ROW(lstrlenW), VP_ROW(CompareStringOrdinal), VP_ROW(FormatMessageW),
     VP_ROW(WideCharToMultiByte), VP_ROW(MultiByteToWideChar),
 };
 const Table kTable = table_of(kRows);
@@ -142,6 +167,15 @@ void logf(const char* format, ...) {
     vsnprintf(line, sizeof line, format, ap);
     va_end(ap);
     host_log(line);
+}
+
+uint32_t process_id() {
+    static uint32_t id;
+    if (!id) {
+        const uint64_t t = real_us();
+        id = (static_cast<uint32_t>(t ^ (t >> 32)) & 0x7ffffffcu) | 4u;
+    }
+    return id;
 }
 
 const Table* kernel_table() { return &kTable; }
