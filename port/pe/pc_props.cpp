@@ -56,7 +56,7 @@ Counts counts_of(const uint32_t* list) { return {list[0] & 0xFFFF, list[1] & 0xF
 
 // ---- Mesh notes and constants: seen to just before the mod shows its model
 
-constexpr uint64_t kGroupAt = 0x1E40, kModelSize = 0x2150;
+constexpr uint64_t kGroupAt = 0x1E40, kModelSize = 0x2150, kShaderAt = 0x1E80, kShaderHead = 0x38;
 constexpr int kFresh = 8;
 constexpr uint32_t kLooks = 256;
 struct Fresh { uint64_t block; uint32_t looks; };
@@ -262,7 +262,8 @@ void set_picture(uint64_t group, uint32_t name, uint64_t texture) {
     }
     reinterpret_cast<void (*)(uint64_t, uint32_t, uint64_t)>(props_game().set_picture)(group, name, texture);
     const uint64_t block = group - kGroupAt;
-    if (host_readable(block, kModelSize)) remember(block);
+    // A mod may also try a picture on a passing copy of a material: only a whole new model holds its shader here.
+    if (host_readable(block, kModelSize) && at<uint64_t>(block + kShaderAt) == block + kShaderAt + kShaderHead) remember(block);
 }
 
 }
