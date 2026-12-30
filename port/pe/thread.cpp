@@ -11,6 +11,7 @@
 #include "pc_menu.h"
 #include "pc_places.h"
 #include "pc_pose.h"
+#include "pc_props.h"
 #include "pc_tuning.h"
 #include "pc_weather.h"
 #include "pc_script.h"
@@ -296,6 +297,7 @@ static bool back_from(Thread* me, bool waited) {
     pc_weather_frame();
     pc_menu_frame();
     pc_pose_frame();
+    pc_props_frame();
     pc_tick_frame();
     vicehook_frame();
     return thread_enter(me) && waited;

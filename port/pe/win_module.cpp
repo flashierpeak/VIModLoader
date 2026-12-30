@@ -6,6 +6,7 @@
 #include "pc_pose.h"
 #include "pc_tick.h"
 #include "pc_weather.h"
+#include "pc_props.h"
 #include "pcimage.h"
 #include "vectored.h"
 #include "vise_core.h"
@@ -216,7 +217,7 @@ int ReadProcessMemory(void*, const void* from, void* to, uint64_t n, uint64_t* g
     constexpr uint32_t kPartialCopy = 299;
     const uint64_t p = reinterpret_cast<uint64_t>(from), at = pc_translate(p, n);
     const bool ok = at && host_readable(at, n);
-    if (ok) memcpy(to, reinterpret_cast<const void*>(at), n), pc_world_read(at, to, n);
+    if (ok) pc_props_read(), memcpy(to, reinterpret_cast<const void*>(at), n), pc_world_read(at, to, n);
     else if (in_pc_image(p)) note_pc_address("lectura", p, n);
     if (got) *got = ok ? n : 0;
     return answer(ok, kPartialCopy);

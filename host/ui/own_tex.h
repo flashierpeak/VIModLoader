@@ -22,6 +22,9 @@ void own_tex_install(const OwnGame& game);
 bool own_tex_ready();
 SpriteTex own_tex(int n);
 uint64_t own_tex_lookup(uint64_t dict, uint32_t name);
+constexpr size_t kOwnObject = 0x100;
+// A texture object without pixels, and the card that goes with it, to be filled in by whoever asks. False until the loader has its own.
+bool own_tex_blank(uint8_t object[kOwnObject], uint32_t card[8]);
 
 }
 }

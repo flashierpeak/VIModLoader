@@ -142,6 +142,7 @@ void world_install(const WorldGame& game) {
     shelf_install({{game.item_catalog, game.kit_catalog, game.colour_catalog}, game.item_base});
 }
 
+uint64_t world_real_object(const WorldRef& who) { return object_of(who); }
 uint32_t world_entity(const WorldRef& who) {
     const uint64_t object = object_of(who);
     return object ? at<uint32_t>(object + kEntityNumber) : kNobody;

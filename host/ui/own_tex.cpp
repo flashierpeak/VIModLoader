@@ -124,6 +124,13 @@ bool own_tex_ready() {
     return true;
 }
 
+bool own_tex_blank(uint8_t object[kOwnObject], uint32_t card[8]) {
+    static_assert(kOwnObject == kObject && kCardWords == 8);
+    if (!g_made) return false;
+    memcpy(object, g_objects[0], kObject), memcpy(card, g_cards[0], sizeof g_cards[0]);
+    return true;
+}
+
 uint64_t own_tex_lookup(uint64_t dict, uint32_t name) {
     const uint32_t n = name - name_of(0);
     if (!g_made || dict != g_game.like.dict || n >= static_cast<uint32_t>(kOwnTextures) || !fill(static_cast<int>(n))) return 0;
