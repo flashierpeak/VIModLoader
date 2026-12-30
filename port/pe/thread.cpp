@@ -8,6 +8,7 @@
 #include "../../host/core/native_bridge.h"
 #include "host_api.h"
 #include "../win32/pcimage.h"
+#include "pc_home.h"
 #include "pc_menu.h"
 #include "pc_places.h"
 #include "pc_pose.h"
@@ -298,6 +299,7 @@ static bool back_from(Thread* me, bool waited) {
     pc_menu_frame();
     pc_pose_frame();
     pc_props_frame();
+    pc_home_frame();
     pc_tick_frame();
     vicehook_frame();
     return thread_enter(me) && waited;

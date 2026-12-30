@@ -1,6 +1,7 @@
 // VIModLoader. Copyright (C) 2026 flashierpeak. GPL-3.0: see LICENSE.
 // https://github.com/flashierpeak/VIModLoader
 #include "host_api.h"
+#include "pc_home.h"
 #include "pc_world.h"
 #include "pc_menu.h"
 #include "pc_pose.h"
@@ -219,7 +220,6 @@ int ReadProcessMemory(void*, const void* from, void* to, uint64_t n, uint64_t* g
     const bool ok = at && host_readable(at, n);
     if (ok) pc_props_read(), memcpy(to, reinterpret_cast<const void*>(at), n), pc_world_read(at, to, n);
     else if (in_pc_image(p)) note_pc_address("lectura", p, n);
-    pc_props_seen(p, n, ok ? to : nullptr);
     if (got) *got = ok ? n : 0;
     return answer(ok, kPartialCopy);
 }
@@ -343,7 +343,7 @@ int VirtualProtect(void* p, uint64_t n, uint32_t protection, uint32_t* old) {
         if (old) *old = PAGE_EXECUTE_READ;
         return 1;
     }
-    if (pc_weather_opens(at, n) || pc_menu_opens(at, n) || pc_pose_opens(at, n)) return old ? (*old = PAGE_EXECUTE_READ, 1) : 1;
+    if (pc_weather_opens(at, n) || pc_home_opens(at, n) || pc_menu_opens(at, n) || pc_pose_opens(at, n)) return old ? (*old = PAGE_EXECUTE_READ, 1) : 1;
     if (in_pc_image(at)) return note_pc_address("permisos", at, n), answer(false, kErrAccess);
     if (!host_writable(at, n) || (no_execute(protection) && !module_at(p))) return answer(false, kErrAccess);
     if (old) *old = PAGE_READWRITE;

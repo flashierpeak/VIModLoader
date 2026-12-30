@@ -20,7 +20,7 @@ static inline int known_entry(const uint8_t* code) {
 #define HOOK_PED 0
 #define HOOK_DRAW 1
 #define HOOK_WATCH 2
-#define HOOK_LOGO (HOOK_WATCH + 16)
+#define HOOK_LOGO (HOOK_WATCH + 24)
 #define HOOKS (HOOK_LOGO + 2)
 #define HOOK_STEP 32
 #define HOOK_JUMP 16

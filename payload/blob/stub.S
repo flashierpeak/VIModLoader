@@ -136,6 +136,14 @@ vp_watch_stub_\n:
     WATCH_STUB 13
     WATCH_STUB 14
     WATCH_STUB 15
+    WATCH_STUB 16
+    WATCH_STUB 17
+    WATCH_STUB 18
+    WATCH_STUB 19
+    WATCH_STUB 20
+    WATCH_STUB 21
+    WATCH_STUB 22
+    WATCH_STUB 23
 
     .type vp_watch_common,@function
 vp_watch_common:

@@ -93,7 +93,7 @@ struct VpProbe {
     struct VpProbeThing things[VP_PROBE_THINGS];
 };
 
-#define VP_WATCHES 16
+#define VP_WATCHES 24
 #define VP_WATCH_WANTED 1u
 #define VP_WATCH_ON 2u
 #define VP_WATCH_FAILED 3u

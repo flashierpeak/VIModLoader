@@ -15,6 +15,7 @@ enum class PcCall : uint8_t {
     MenuLayout, MenuEvent, MenuButtons,
     BoneIndex, EvalPose, ParentOf, SkeletonOf, HandleOf,
     PedsNear,
+    LampOf, LightOf, Native0, Native1, Native2, Native3, Native4, Native5,
     PropBuffer, PropMemory, PictureHash, PictureName, PictureStart, PictureSlot, PictureSet
 };
 uint64_t pc_money_call(PcCall which);

@@ -49,6 +49,13 @@ bool heap_room(int which, HeapRoom* out) {
     return h != nullptr;
 }
 
+// The game stops itself when its first heap is full, so what mods ask for goes to another heap before that.
+bool heap_elsewhere(size_t n) {
+    if (n >= kBigBlock) return true;
+    const Heap* const h = known(0);
+    return h && h->free < (n >= kMiddleBlock ? kHeapLow : kHeapVeryLow);
+}
+
 void* heap_take(size_t n) {
     bool tried[kHeaps] = {};
     for (int turn = 0; turn < kHeaps; turn++) {

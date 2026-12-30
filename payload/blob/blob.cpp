@@ -113,6 +113,14 @@ VP_HIDDEN void vp_watch_stub_12();
 VP_HIDDEN void vp_watch_stub_13();
 VP_HIDDEN void vp_watch_stub_14();
 VP_HIDDEN void vp_watch_stub_15();
+VP_HIDDEN void vp_watch_stub_16();
+VP_HIDDEN void vp_watch_stub_17();
+VP_HIDDEN void vp_watch_stub_18();
+VP_HIDDEN void vp_watch_stub_19();
+VP_HIDDEN void vp_watch_stub_20();
+VP_HIDDEN void vp_watch_stub_21();
+VP_HIDDEN void vp_watch_stub_22();
+VP_HIDDEN void vp_watch_stub_23();
 VP_HIDDEN void vp_blob_watch(uint32_t slot, void* ctx);
 VP_HIDDEN void logLine(const char* s);
 VP_HIDDEN extern uint64_t g_tramp;
@@ -219,7 +227,9 @@ void install_phone() {
         (uint64_t)&vp_watch_stub_3, (uint64_t)&vp_watch_stub_4, (uint64_t)&vp_watch_stub_5,
         (uint64_t)&vp_watch_stub_6, (uint64_t)&vp_watch_stub_7, (uint64_t)&vp_watch_stub_8,
         (uint64_t)&vp_watch_stub_9, (uint64_t)&vp_watch_stub_10, (uint64_t)&vp_watch_stub_11,
-        (uint64_t)&vp_watch_stub_12, (uint64_t)&vp_watch_stub_13, (uint64_t)&vp_watch_stub_14, (uint64_t)&vp_watch_stub_15};
+        (uint64_t)&vp_watch_stub_12, (uint64_t)&vp_watch_stub_13, (uint64_t)&vp_watch_stub_14, (uint64_t)&vp_watch_stub_15,
+        (uint64_t)&vp_watch_stub_16, (uint64_t)&vp_watch_stub_17, (uint64_t)&vp_watch_stub_18, (uint64_t)&vp_watch_stub_19,
+        (uint64_t)&vp_watch_stub_20, (uint64_t)&vp_watch_stub_21, (uint64_t)&vp_watch_stub_22, (uint64_t)&vp_watch_stub_23};
     static_assert(sizeof stubs / sizeof *stubs == vp::kWatchSlots, "una entrada por hueco (stub.S)");
     vp::watch_install(stubs, &watch_address);
     g_watches = (uint64_t)vp::watch_table();

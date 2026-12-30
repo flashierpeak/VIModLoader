@@ -5,6 +5,7 @@
 
 #include "host_api.h"
 #include "host_doors.h"
+#include "../pe/pc_home.h"
 
 #ifdef __ELF__
 extern "C" __attribute__((visibility("hidden"))) uint8_t vp_pc_header[];
@@ -36,6 +37,8 @@ static_assert(offsetof(PoolPc, states) == 0x28 && offsetof(PoolPc, live_mask) ==
 constexpr uint64_t kPcDoorTable = 0x7C22880;
 constexpr uint64_t kDoorTableSize = 16;
 constexpr uint64_t kPcObjectPool = 0xABBE2E8;
+struct Same { uint64_t rva, size, real; };
+constexpr Same kSame[] = {{kPcDoorTable, kDoorTableSize, VP_DOOR_TABLE}, {pe::kPcDoorPoolAt, 8, VP_DOOR_POOL}, {pe::kPcScreenListAt, 8, VP_SCREEN_LIST}, {pe::kPcLampTable, pe::kLampTableSize, VP_LAMP_TABLE}};
 
 template <class T> bool peek(uint64_t from, T* out) {
     if (!host_readable(from, sizeof(T))) return false;
@@ -121,8 +124,10 @@ uint64_t pc_translate(uint64_t address, uint64_t n) {
     if (!pc_holds(address)) return address;
     const uint64_t rva = address - pc_base();
     if (g_has_header && inside(rva, n, 0, kHeaderSize)) return address;
-    if (inside(rva, n, kPcDoorTable, kDoorTableSize)) return VP_DOOR_TABLE + (rva - kPcDoorTable);
+    for (const Same& s : kSame)
+        if (s.real && inside(rva, n, s.rva, s.size)) return s.real + (rva - s.rva);
     if (rva == kPcObjectPool && n == sizeof(uint64_t)) return object_pool();
+    if (rva == pe::kPcHubAt && n == sizeof(uint64_t)) return pe::pc_home_hub();
     for (int i = 0; g_placed && i < g_known_count; i++)
         if (inside(rva, n, g_known[i].rva, g_known[i].size)) return address;
     return 0;

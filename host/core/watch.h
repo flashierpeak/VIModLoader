@@ -5,7 +5,7 @@
 
 namespace vp {
 
-constexpr int kWatchSlots = 16;
+constexpr int kWatchSlots = 24;
 constexpr int kWatchersPerNative = 4, kInnersPerNative = 2;
 
 enum WatchState : uint32_t { kWatchFree = 0, kWatchWanted = 1, kWatchOn = 2, kWatchFailed = 3 };

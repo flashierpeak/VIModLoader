@@ -39,7 +39,14 @@ bool ready() {
 }
 
 extern "C" __attribute__((visibility("hidden"))) void* malloc(size_t n) {
-    if (n < vp::kBigBlock || !ready()) return game_malloc(n);
+    if (!ready() || !vp::heap_elsewhere(n)) return game_malloc(n);
+    if (n < vp::kBigBlock) {
+        static uint32_t moved;
+        const uint32_t turn = __atomic_fetch_add(&moved, 1, __ATOMIC_RELAXED);
+        if (!turn) tell_rooms("monton del juego casi lleno, a otro:", n);
+        void* const p = vp::heap_take(n);
+        return p ? p : game_malloc(n);
+    }
     static uint32_t big;
     const uint32_t turn = __atomic_fetch_add(&big, 1, __ATOMIC_RELAXED);
     if (!(turn & (turn - 1))) tell_rooms("piden", n);
