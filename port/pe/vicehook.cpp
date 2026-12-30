@@ -1,6 +1,7 @@
 #include "host_api.h"
 #include "pc_camera.h"
 #include "pc_text.h"
+#include "pc_tick.h"
 #include "pc_world.h"
 #include "pcimage.h"
 #include "vicehook.h"
@@ -44,7 +45,10 @@ uint32_t g_next, g_count;
 void run_script() {
     if (g_next == g_count) return;
     Main const main = g_mains[g_next++ % kScripts];
-    if (thread_enter(thread_game())) main();
+    if (!thread_enter(thread_game())) return;
+    pc_tick_busy(1);
+    main();
+    pc_tick_busy(-1);
 }
 void script_register(void*, Main main) {
     if (!main) return;
@@ -55,7 +59,12 @@ void script_register(void*, Main main) {
     logf("[pe] guion registrado");
 }
 void script_unregister(void*) {}
-void script_wait(uint32_t ms) { thread_yield(ms); }
+void script_wait(uint32_t ms) {
+    const bool game = thread_now() == thread_game();
+    if (game) pc_tick_busy(-1);
+    thread_yield(ms);
+    if (game) pc_tick_busy(1);
+}
 
 constexpr uint64_t kMostMemory = 64ull << 20;
 int mem_read(const void* from, void* to, uint64_t n) {

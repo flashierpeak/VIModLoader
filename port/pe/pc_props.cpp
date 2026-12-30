@@ -67,12 +67,14 @@ Fresh g_fresh[kFresh];
 int g_next_fresh;
 bool g_any_fresh;
 
-constexpr uint64_t kArena = 64 << 10, kMostConstants = 4096, kConstantAlign = 256;
-uint8_t *g_arena, *g_arena_end, *g_unsent;
+constexpr uint64_t kMostConstants = 4096;
+constexpr int kUnsent = 64;
+struct Constants { void* at; size_t bytes; } g_unsent[kUnsent];
+int g_unsent_count;
 
 void send_constants() {
-    if (g_unsent && g_unsent < g_arena) ui::tex_publish(g_unsent, static_cast<size_t>(g_arena - g_unsent));
-    g_unsent = g_arena;
+    for (int i = 0; i < g_unsent_count; i++) ui::tex_publish(g_unsent[i].at, g_unsent[i].bytes);
+    g_unsent_count = 0;
 }
 void remember(uint64_t block) {
     for (Fresh& f : g_fresh)
@@ -84,16 +86,12 @@ void remember(uint64_t block) {
 uint64_t* memory(uint64_t* out, uint64_t bytes) {
     out[0] = out[1] = 0;
     if (!bytes || bytes > kMostConstants) return out;
-    const uint64_t room = (bytes + kConstantAlign - 1) & ~(kConstantAlign - 1);
-    if (!g_arena || static_cast<uint64_t>(g_arena_end - g_arena) < room) {
-        send_constants();
-        uint8_t* const fresh = static_cast<uint8_t*>(props_game().take(kArena + kConstantAlign));
-        if (!fresh) return out;
-        g_arena = reinterpret_cast<uint8_t*>((address(fresh) + kConstantAlign - 1) & ~(kConstantAlign - 1));
-        g_arena_end = g_arena + kArena, g_unsent = g_arena;
-    }
-    memset(g_arena, 0, room);
-    out[0] = address(g_arena), g_arena += room;
+    void* const at = props_take_constants(bytes);
+    if (!at) return out;
+    memset(at, 0, bytes);
+    if (g_unsent_count == kUnsent) send_constants();
+    g_unsent[g_unsent_count++] = {at, bytes};
+    out[0] = address(at);
     return out;
 }
 
@@ -395,21 +393,27 @@ bool pc_props_note(uint8_t* note) {
 }
 
 void pc_props_read() {
-    if (g_unsent != g_arena) send_constants();
+    send_constants();
     if (!g_any_fresh) return;
     g_any_fresh = false;
     for (Fresh& f : g_fresh) {
         if (!f.looks) continue;
         f.looks--, g_any_fresh = true;
-        for (uint64_t p = f.block; p + 16 <= f.block + kGroupAt; p += 8)
-            if (at<uint64_t>(p) - address(g_buffers) < sizeof g_buffers) pc_props_note(reinterpret_cast<uint8_t*>(p));
+        for (uint64_t p = f.block; p + 16 <= f.block + kGroupAt; p += 8) {
+            const uint64_t buffer = at<uint64_t>(p);
+            if (buffer - address(g_buffers) < sizeof g_buffers) {
+                pc_props_note(reinterpret_cast<uint8_t*>(p));
+                if ((buffer - address(g_buffers)) % sizeof *g_buffers == 0 && at<uint64_t>(buffer + 0x38) == address(g_no_raw)) put(buffer + 0x38, uint64_t{0});
+            }
+            else if (buffer == address(g_no_raw)) put(p, uint64_t{0});   // the console's own models have nothing there
+        }
     }
 }
 void pc_props_frame() {
     if (!g_image) return;
     save_note();
     put(g_image + kPcPictureStore + kStoreClock, at<uint32_t>(g_image + kPcPictureStore + kStoreClock) + 1);
-    if (g_unsent != g_arena) send_constants();
+    send_constants();
     static PropsStats told;
     if (!memcmp(&told, &g_stats, sizeof told)) return;
     static uint32_t since;

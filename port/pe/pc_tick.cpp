@@ -22,6 +22,7 @@ static_assert(sizeof(Data) <= kPcUpdateDataSize, "datos de la actualizacion");
 
 uint64_t g_image;
 bool g_running;
+int g_busy;
 
 template <class T> T peek(uint64_t at) {
     T v;
@@ -45,6 +46,14 @@ bool changed() {
     return g_image && peek<int32_t>(g_image + kPcFrameCall + 1) != static_cast<int32_t>(kPcScriptUpdate - (kPcFrameCall + 5));
 }
 bool any_changed() { return changed() || pc_player_changed() || pc_camera_changed(); }
+bool held() {
+    constexpr uint32_t kMost = 10000;
+    static uint32_t since;
+    static bool was;
+    if (g_busy <= 0) return was = false;
+    if (!was) was = true, since = host_ms();
+    return host_ms() - since < kMost;
+}
 void run() {
     if (!thread_enter(thread_game())) return;
     host_runs_paused();
@@ -52,7 +61,7 @@ void run() {
         if (!thread_yield(0)) return;
     logf("[pe] un mod se ha enganchado a %s", changed() ? "la actualizacion de guiones" : pc_player_changed() ? "PLAYER_PED_ID" : "la camara");
     do {
-        if (changed()) reinterpret_cast<MsFn<void, void*>>(g_image + kPcFrameTask)(&g_script);
+        if (changed() && !held()) reinterpret_cast<MsFn<void, void*>>(g_image + kPcFrameTask)(&g_script);
         if (pc_player_changed() && !host_in_pause()) pc_player_turn();
         if (!host_in_pause()) pc_camera_turn();
     } while (thread_yield(0));
@@ -103,6 +112,7 @@ void pc_tick_watch() {
     told = true;
     logf("[pe] no cabe el turno de los mods enganchados al juego");
 }
+void pc_tick_busy(int by) { g_busy += by; }
 void pc_tick_frame() {
     if (!g_running && any_changed()) pc_tick_watch();
     pc_camera_frame();
