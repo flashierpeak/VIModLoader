@@ -157,8 +157,8 @@ vise_status_t no_subtitle(vise_native_ctx_v1* c) {
 
 constexpr int64_t kMoneyMost = 999999999;
 constexpr uint32_t kBookingMs = 2000;
-struct Booking { bool open, in; Account account; int64_t total; uint32_t since; };
-Booking g_booking;
+struct Booking { bool open, in; int64_t total; uint32_t since; };
+Booking g_booking[2];  // the wallet and BuckMe wait on their own: a price can be paid from both in one go
 
 bool in_play() {
     constexpr uint32_t kLoading = 1, kSwitching = 64, kNotReady = 0x80000000u;
@@ -171,17 +171,17 @@ int64_t balance(Account a) {
     int64_t v = 0;
     return in_play() && money_balance(a, &v) == MoneyResult::Ok ? v : -1;
 }
-bool booked() {
-    Booking& b = g_booking;
+bool booked(Account a) {
+    Booking& b = g_booking[a == Account::BuckMe];
     if (!b.open) return true;
-    const int64_t now = balance(b.account);
+    const int64_t now = balance(a);
     if (host_ms() - b.since < kBookingMs && (now < 0 || (b.in ? now < b.total : now > b.total))) return false;
     b.open = false;
     return true;
 }
-int64_t book(Account a, bool in, int64_t total) { return g_booking = {true, in, a, total, host_ms()}, total; }
+int64_t book(Account a, bool in, int64_t total) { return g_booking[a == Account::BuckMe] = {true, in, total, host_ms()}, total; }
 int64_t move(Account a, int64_t delta) {
-    const int64_t before = booked() ? balance(a) : -1;
+    const int64_t before = booked(a) ? balance(a) : -1;
     if (before < 0) return -1;
     if (delta < 0) {
         const int64_t part = delta < -before ? before : -delta;
@@ -212,7 +212,7 @@ vise_status_t bank_room(vise_native_ctx_v1* c) {
 vise_status_t bank_credit(vise_native_ctx_v1* c) {
     if (c->arg_count != 1) return VISE_ERR_INVALID_ARG;
     const int64_t amount = cell<int64_t>(c, 0);
-    const int64_t before = amount > 0 && amount <= kMoneyMost && booked() ? balance(Account::BuckMe) : -1;
+    const int64_t before = amount > 0 && amount <= kMoneyMost && booked(Account::BuckMe) ? balance(Account::BuckMe) : -1;
     if (before < 0) return answer_with(c, ~0ull);
     int64_t given = 0;
     const MoneyResult done = money_give(Account::BuckMe, amount, &given);
