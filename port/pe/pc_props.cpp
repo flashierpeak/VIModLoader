@@ -1,6 +1,8 @@
 #include "pc_props.h"
 
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <string>
@@ -12,6 +14,7 @@
 #include "../../host/ui/texobj.h"
 #include "../../payload/convert/convert.h"
 #include "../rt/host_api.h"
+#include "../rt/vfs.h"
 #include "../web/picture.h"
 #include "../win32/pcimage.h"
 #include "abi.h"
@@ -94,6 +97,79 @@ uint64_t* memory(uint64_t* out, uint64_t bytes) {
     return out;
 }
 
+// ---- For finding out why a mod turns down a model of the console game: once per model, what it holds and what the mod
+// reads of it go to logs/model-N.bin, to look at on a PC. Files in logs/ are not read back.
+
+constexpr int kModelNotes = 12;
+constexpr uint32_t kNoteRoom = 3 << 20, kNoteReads = 160, kNoteParts = 600, kNoteMagic = 0x444F4D56;
+constexpr uint64_t kLowest = 0x10000, kHighest = 1ull << 47;
+struct Part { uint64_t from; uint32_t size, what; };
+enum : uint32_t { kHeld = 1, kRead = 2, kRefused = 3, kRoot = 4 };
+uint8_t* g_note;
+uint32_t g_note_used, g_note_reads;
+int g_notes;
+uint64_t g_noted_models[kModelNotes];
+
+uint32_t held_of(uint64_t p, uint32_t most) {
+    if (p < kLowest || p >= kHighest || !host_readable(p, 8)) return 0;
+    while (!host_readable(p, most)) most /= 2;
+    return most;
+}
+bool keep_part(uint64_t from, uint32_t size, uint32_t what, const void* data) {
+    const uint32_t bytes = data ? (size + 7) & ~7u : 0;
+    if (kNoteRoom - g_note_used < sizeof(Part) + bytes) return false;
+    const Part part = {from, size, what};
+    memcpy(g_note + g_note_used, &part, sizeof part), g_note_used += sizeof part;
+    if (data) memset(g_note + g_note_used, 0, bytes), memcpy(g_note + g_note_used, data, size), g_note_used += bytes;
+    return true;
+}
+uint64_t next_of(uint64_t p, uint64_t offset) { return p >= kLowest && p < kHighest && host_readable(p + offset, 8) ? at<uint64_t>(p + offset) : 0; }
+
+}
+void pc_props_look(uint64_t object) {
+    constexpr uint32_t kBig = 0x1000, kSmall = 0x200, kEnough = 0x80, kDeepest = 3;
+    constexpr int kShaders = 8;
+    const uint64_t display = next_of(object, 0x28), model = next_of(display, 8), group = next_of(model, 0x10), list = next_of(group, 0x10);
+    if (g_notes == kModelNotes || g_note_reads || !next_of(list, 0)) return;
+    for (int i = 0; i < g_notes; i++)
+        if (g_noted_models[i] == model) return;
+    if (!g_note && !(g_note = static_cast<uint8_t*>(malloc(kNoteRoom)))) return void(g_notes = kModelNotes);
+    struct Place { uint64_t from; uint32_t size, depth; };
+    static Place places[kNoteParts];
+    uint32_t count = 0;
+    const auto add = [&](uint64_t p, uint32_t most, uint32_t depth) {
+        if (p % 8 || count == kNoteParts) return;
+        for (uint32_t i = 0; i < count; i++)
+            if (p == places[i].from || (p > places[i].from && p + kEnough <= places[i].from + places[i].size)) return;
+        const uint32_t size = held_of(p, most);
+        if (size) places[count++] = {p, size, depth};
+    };
+    add(object, kSmall, kDeepest), add(display, kSmall, 0), add(model, kSmall, 0), add(group, kSmall, 0), add(list, kSmall, 0);
+    for (int i = 0; i < kShaders; i++) {
+        const uint64_t shader = next_of(list, i * 8);
+        add(shader, kSmall, 0), add(next_of(shader, 0), kBig, 0), add(next_of(shader, 0x10), kSmall, 0);
+    }
+    for (uint64_t at_offset = 0x18; at_offset < 0x80; at_offset += 8) add(next_of(model, at_offset), kBig, 0);
+    g_note_used = 0;
+    const uint64_t head[4] = {kNoteMagic, object, display, model};
+    keep_part(0, sizeof head, kRoot, head);
+    for (uint32_t i = 0; i < count; i++) {
+        const Place here = places[i];
+        if (!host_readable(here.from, here.size) || !keep_part(here.from, here.size, kHeld, reinterpret_cast<const void*>(here.from))) continue;
+        for (uint32_t o = 0; here.depth < kDeepest && o + 8 <= here.size; o += 8) add(at<uint64_t>(here.from + o), kSmall, here.depth + 1);
+    }
+    g_noted_models[g_notes++] = model, g_note_reads = 1;
+}
+namespace {
+void save_note() {
+    if (!g_note_reads) return;
+    char name[32];
+    snprintf(name, sizeof name, "logs/model-%02d.bin", g_notes - 1);
+    const bool ok = vfs_write(name, g_note, g_note_used);
+    logf("[pe] modelos propios: %s: modelo %#llx, %u bytes, %u lecturas%s", name, static_cast<unsigned long long>(g_noted_models[g_notes - 1]), g_note_used, g_note_reads - 1, ok ? "" : ", no se pudo guardar");
+    g_note_reads = 0;
+}
+
 // ---- Objects
 
 constexpr uint32_t kObjectReturns = kPcPropObject + 10;
@@ -103,7 +179,7 @@ uint64_t g_usual_ped, g_last_object;
 VP_MS uint64_t ped_or_object(const uint64_t* who) {
     if (!g_image || address(__builtin_return_address(0)) != g_image + kObjectReturns) return reinterpret_cast<MsFn<uint64_t, const uint64_t*>>(g_usual_ped)(who);
     const uint64_t object = who ? world_real_object({who[0], who[1]}) : 0;
-    if (object) g_last_object = object;
+    if (object) g_last_object = object, pc_props_look(object);
     return object;
 }
 
@@ -293,6 +369,11 @@ uint64_t pc_props_buffer(uint32_t count, uint32_t stride, uint32_t use, const ui
     return g_used++, g_stats.made++, address(&b);
 }
 
+void pc_props_seen(uint64_t from, uint64_t n, const void* got) {
+    if (!g_note_reads || g_note_reads > kNoteReads || n > 0x1000) return;
+    if (keep_part(from, static_cast<uint32_t>(n), got ? kRead : kRefused, got)) g_note_reads++;
+}
+
 bool pc_props_note(uint8_t* note) {
     struct Note { uint64_t buffer; uint16_t pieces, triangles; uint32_t points; } n;
     static_assert(sizeof n == 16);
@@ -320,6 +401,7 @@ void pc_props_read() {
 }
 void pc_props_frame() {
     if (!g_image) return;
+    save_note();
     put(g_image + kPcPictureStore + kStoreClock, at<uint32_t>(g_image + kPcPictureStore + kStoreClock) + 1);
     if (g_unsent != g_arena) send_constants();
     static PropsStats told;

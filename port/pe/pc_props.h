@@ -20,6 +20,10 @@ uint64_t pc_props_call(PcCall which);
 // The PC reads an object through its "who is this" function: at that one place it wants the real object.
 uint64_t pc_props_ped(uint64_t usual);
 void pc_props_read();
+// The mod is about to use this object of the game.
+void pc_props_look(uint64_t object);
+// The mod read this much game memory, or was refused it (got = null).
+void pc_props_seen(uint64_t from, uint64_t n, const void* got);
 void pc_props_frame();
 
 uint64_t pc_props_buffer(uint32_t count, uint32_t stride, uint32_t use, const uint64_t* data, uint32_t flags, uint8_t access);

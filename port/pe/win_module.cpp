@@ -219,6 +219,7 @@ int ReadProcessMemory(void*, const void* from, void* to, uint64_t n, uint64_t* g
     const bool ok = at && host_readable(at, n);
     if (ok) pc_props_read(), memcpy(to, reinterpret_cast<const void*>(at), n), pc_world_read(at, to, n);
     else if (in_pc_image(p)) note_pc_address("lectura", p, n);
+    pc_props_seen(p, n, ok ? to : nullptr);
     if (got) *got = ok ? n : 0;
     return answer(ok, kPartialCopy);
 }
