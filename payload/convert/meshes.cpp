@@ -195,16 +195,16 @@ Why relaid(const Body& body, const std::map<uint32_t, Words>& fresh, std::vector
     return nullptr;
 }
 
-uint32_t pieces(uint32_t size) { return !!(size & kFirstPiece) + !!(size & ~kFirstPiece); }
+uint32_t blocks(uint32_t size) { return !!(size & kFirstPiece) + !!(size & ~kFirstPiece); }
 
 Why grow(Bytes* data, uint32_t sysinfo, uint32_t gfxinfo, uint32_t extra) {
     const Body body(*data, sysinfo, gfxinfo);
     const uint32_t at = body.follow(kMapPointer), size = body.gfx + extra;
     uint8_t expected[kMapHead] = {};
-    expected[8] = static_cast<uint8_t>(pieces(body.size)), expected[kMapGfx] = static_cast<uint8_t>(pieces(body.gfx));
+    expected[8] = static_cast<uint8_t>(blocks(body.size)), expected[kMapGfx] = static_cast<uint8_t>(blocks(body.gfx));
     if (at == kNone || !body.holds(at, kMapHead) || memcmp(&(*data)[at], expected, sizeof expected)) return "el mapa de bloques no cuadra con la cabecera";
-    if (pieces(size) != pieces(body.gfx)) {
-        const uint32_t end = at + kMapHead + kMapEntry * (pieces(body.size) + pieces(size));
+    if (blocks(size) != blocks(body.gfx)) {
+        const uint32_t end = at + kMapHead + kMapEntry * (blocks(body.size) + blocks(size));
         bool free = end <= body.size;
         for (uint32_t i = at + kMapHead; free && i < end; i++) free = !(*data)[i];
         for (uint32_t i = 0; free && i + 8 <= body.size; i += 8) {
@@ -212,12 +212,14 @@ Why grow(Bytes* data, uint32_t sysinfo, uint32_t gfxinfo, uint32_t extra) {
             free = word >> 28 != kVirtual || (word & kOffset) <= at || (word & kOffset) >= end;
         }
         if (!free) return "el mapa de bloques no tiene sitio para otro trozo";
-        (*data)[at + kMapGfx] = static_cast<uint8_t>(pieces(size));
+        (*data)[at + kMapGfx] = static_cast<uint8_t>(blocks(size));
     }
     return data->reserve(data->size() + extra), data->resize(data->size() + extra), nullptr;
 }
 
 }
+
+Why pieces(const uint32_t* words, uint32_t n, uint32_t vertices, std::vector<uint32_t>* out) { return mended(words, n, vertices, {}, kMany, out); }
 
 Why meshes(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed) {
     std::map<uint32_t, Words> fresh;

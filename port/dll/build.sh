@@ -26,6 +26,7 @@ for f in "$VP"/port/pe/*.cpp; do
   quick=; case "$f" in */win_gdiplus.cpp) quick=-O2;; esac
   port_cc "$f" "pe_$(basename "${f%.cpp}")" -fno-builtin-malloc $quick
 done
+for f in meshes reuse body; do port_cc "$VP/payload/convert/$f.cpp" "p_convert_$f"; done
 port_cc "$VP/port/win32/win32.cpp" p_win32 -fno-builtin
 port_cc "$VP/port/win32/pcimage.cpp" p_pcimage
 wait

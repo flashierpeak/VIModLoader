@@ -17,6 +17,7 @@ struct Changed {
 };
 Why model(Bytes& body, uint32_t sysinfo, uint32_t gfxinfo, Changed* out);
 
+Why pieces(const uint32_t* words, uint32_t n, uint32_t vertices, std::vector<uint32_t>* out);
 Why meshes(Bytes& body, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed);
 Why cages(Bytes& body, uint32_t sysinfo, uint32_t gfxinfo, uint32_t* moved);
 
