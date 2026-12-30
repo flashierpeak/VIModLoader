@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 #define VP_HEAD_MAGIC 0x54534856u
-#define VP_HEAD_ABI 23u
+#define VP_HEAD_ABI 24u
 #define VP_LOG_SIZE 32768u
 #define VP_INIT_DONE 5u
 #define VP_INIT_DATA 3u
@@ -93,13 +93,16 @@ struct VpProbe {
     struct VpProbeThing things[VP_PROBE_THINGS];
 };
 
-#define VP_WATCHES 16
+#define VP_WATCHES 48
 #define VP_WATCH_WANTED 1u
 #define VP_WATCH_ON 2u
 #define VP_WATCH_FAILED 3u
+#define VP_WATCH_FN 0u
+#define VP_WATCH_NATIVE 1u
+#define VP_WATCH_PATCH 2u
 struct VpWatch {
     uint32_t state;
-    uint32_t native;
+    uint32_t kind;
     uint64_t fn;
     uint64_t stub;
     uint64_t original;

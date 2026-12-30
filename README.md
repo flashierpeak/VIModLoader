@@ -11,6 +11,17 @@
 > - The console can shut down (kernel panic).
 > - Single player only. Do not go online with mods.
 
+## New in beta 0.36 fork
+
+This is an unofficial fork of [VIModLoader](https://github.com/flashierpeak/VIModLoader) by flashierpeak, based on beta 0.35. **It has not been tested on a PS5.**
+
+- **RPF and DLC add-on packs** (game version 01.003.001 only), from [pull request #18](https://github.com/flashierpeak/VIModLoader/pull/18) by EmmaTheEmu, which also brings other fixes and changes.
+- **Cloud build:** GitHub Actions builds `VImodloader-beta-0.36-fork.elf`. Open the [Actions tab](https://github.com/mr-jojo232/VIModLoader/actions), pick the latest successful run and download it under **Artifacts** (GitHub sign-in needed).
+
+To add a pack, put it in `/data/GTAVI-MODS/rpf/pack/PACKNAME/`, with its `setup2.xml` in that folder. Back up your saves first.
+
+The rest of this page is the original documentation. Its download link and version numbers refer to the official beta 0.35, not this fork.
+
 ## What's new in beta 0.35
 
 **Works with the latest Homestead, 0.5.3.** With beta 0.34 and older, Homestead 0.4.0 and newer never opened its menu. Now the menu opens and moves smoothly, and you can use its wheel with the touchpad.

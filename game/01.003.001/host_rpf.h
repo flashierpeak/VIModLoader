@@ -1,0 +1,36 @@
+#pragma once
+#define RPF_RVA_SIG_PATCH  0x00c1eaf8
+#define RPF_RVA_FIXPATH    0x03724970
+#define RPF_RVA_RUNGROUP   0x0661dc50
+#define RPF_RVA_SETCAT0    0x03cb8900
+#define RPF_RVA_SETCAT1    0x03cb89e0
+#define RPF_RVA_SETCAT2    0x03cb8bf0
+#define RPF_RVA_SETCAT3    0x03cb8ce0
+#define RPF_RVA_GETDEVICE  0x01a6bee0
+#define RPF_RVA_BATCHREAD  0x08371970
+#define RPF_RVA_ISCOMPLETE 0x083719c0
+#define RPF_RVA_SUBMIT     0x083719d0
+#define RPF_RVA_KSTAT_PLT  0x08ec6b30
+#define RPF_RVA_PREAD_PLT  0x08ec70f0
+#define RPF_RVA_PACKMGR    0x0dbacd50
+#define RPF_RVA_DEVLOCAL   0x0de7c540
+#define RPF_RVA_CODE_BASE  0x08eca800
+#define RPF_CODE_ROOM      0x00001800
+#define RPF_RVA_DATA_BASE  0x0e6e2400
+#define RPF_DATA_ROOM      0x00001c00
+#define RPF_RVA_DATA_END   0x0e6e4000
+
+#define RPF_LEN_FIXPATH    7
+#define RPF_LEN_RUNGROUP   8
+#define RPF_LEN_SETCAT     6
+#define RPF_LEN_GETDEVICE  8
+#define RPF_LEN_BATCHREAD  7
+#define RPF_LEN_SUBMIT     8
+
+#define RPF_PRO_FIXPATH    0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53
+#define RPF_PRO_RUNGROUP   0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56
+#define RPF_PRO_SETCAT     0x48, 0x8b, 0x06, 0x48, 0x85, 0xc0
+#define RPF_PRO_GETDEVICE  0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56
+#define RPF_PRO_BATCHREAD  0x55, 0x48, 0x89, 0xe5, 0x4c, 0x89, 0xc0
+#define RPF_PRO_ISCOMPLETE 0x48, 0x83, 0x7e, 0x18, 0x02, 0x0f, 0x94, 0xc0, 0xc3
+#define RPF_PRO_SUBMIT     0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56

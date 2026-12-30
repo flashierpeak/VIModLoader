@@ -7,7 +7,7 @@ ifeq ($(GAME_DIR),)
 $(error no se con que version del juego trabajar)
 endif
 
-VIMOD := VImodloader-beta-0.35.elf
+VIMOD := VImodloader-beta-0.36-fork.elf
 VIMOD_TMP := $(or $(TMPDIR),/tmp)/vimodloader
 VIMOD_HOST ?= $(VIMOD_TMP)/capas.bin
 VERSIONS := $(shell python3 ../tools/juego.py lista)
@@ -23,7 +23,9 @@ vimodloader:
 	@echo "lleva: $(VERSIONS)"
 	$(MAKE) $(VIMOD_TMP)/$(VIMOD)
 	mkdir -p ../out/consola/vimodloader && cp $(VIMOD_TMP)/$(VIMOD) ../out/consola/vimodloader/$(VIMOD)
-$(VIMOD_TMP)/$(VIMOD): FORCE
+rpf_hooks_bin.h: rpf_hooks.c rpf_hooks.ld rpf_shared.h build_rpf_hooks.sh ../game/01.003.001/host_rpf.h
+	sh ./build_rpf_hooks.sh
+$(VIMOD_TMP)/$(VIMOD): rpf_hooks_bin.h FORCE
 	mkdir -p $(VIMOD_TMP)/obj && rm -f $(VIMOD_TMP)/obj/*.o
 	cd $(VIMOD_TMP)/obj && $(CXX) $(VIMOD_FLAGS) -std=c++17 -DCONVERT_RULES=$(RULES)u -c $(abspath $(VIMOD_CXX))
 	cd $(VIMOD_TMP)/obj && $(CXX) $(VIMOD_FLAGS) -std=c++17 -c $(abspath $(MANAGE_CXX))

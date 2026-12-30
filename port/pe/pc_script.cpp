@@ -9,6 +9,7 @@
 #include "../../host/core/spawn.h"
 #include "../win32/pcimage.h"
 #include "abi.h"
+#include "pc_script_shadow.h"
 #include "thread.h"
 
 namespace vp {
@@ -16,15 +17,12 @@ namespace pe {
 void logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 namespace {
 
-struct Context { uint64_t table; uint8_t rest[0xF8]; };
 struct Heap { uint8_t unknown[0x1610]; uint64_t slots; uint32_t pad, stride; uint8_t rest[0x100]; };
-struct Block { uint8_t unknown[0x1470]; uint64_t heap, context; uint8_t rest[0x100]; };
 static_assert(offsetof(Heap, slots) == 0x1610 && offsetof(Heap, stride) == 0x161C, "monton");
-static_assert(offsetof(Block, heap) == 0x1470 && offsetof(Block, context) == 0x1478, "bloque");
 constexpr int kMethodProgram = 4;
-Context g_context;
+ScriptContext g_context;
 Heap g_heap;
-Block g_block;
+ScriptBlock g_block;
 
 constexpr uint32_t kMostRanges = 64;
 constexpr uint64_t kFirst[] = {kObjectTask, kPedTask, kVehicleTask};
@@ -74,8 +72,7 @@ uint64_t view_of(uint64_t real) {
 constexpr int kHeld = 32;
 struct Held {
     ScriptHold job;
-    bool used, makes;
-    bool let_go;
+    bool used, makes, let_go;
     uint32_t order;
     alignas(16) uint64_t words[8];
 };
@@ -120,6 +117,7 @@ uint64_t program(uint64_t) {
     while (clock_stands_in())
         if (!thread_yield(0)) return 0;
     const uint64_t real = script_program();
+    if (real) g_context.root = pc_script_wrap_root(real);
     if (!real || place() < 0 || spawn_slots_free() == 0) return 0;
     return view_of(real);
 }
@@ -146,7 +144,14 @@ void unpin(uint64_t* holder, uint64_t) {
 
 }
 
+void pc_script_sync_live() {
+    pc_script_shadow_sync(&g_context, reinterpret_cast<uint64_t>(&g_heap), g_context.table);
+}
+
 void pc_script_frame() {
+    pc_script_sync_live();
+    if (const uint64_t real = script_program()) g_context.root = pc_script_wrap_root(real);
+    pc_script_shadow_sweep();
     for (int i = 0; i < kHeld; i++)
         if (g_held[i].used && g_held[i].job.table) look(i);
 }

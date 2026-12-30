@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +34,6 @@
 #include "saves.h"
 #include "diskfiles.h"
 #ifdef MODS_FOLDER
-#include <signal.h>
 #include "modprepare.h"
 #include "modneeds.h"
 #include "gamefiles.h"
@@ -41,8 +41,8 @@
 #include "screen/screen_serve.h"
 #include "tile.h"
 #include "gamebox.h"
-extern const uint8_t vp_host_begin[], vp_host_end[];
 #endif
+#include "rpfmod.h"
 
 #ifndef BLOB_PATH
 #define BLOB_PATH "/data/host.bin"
@@ -50,6 +50,8 @@ extern const uint8_t vp_host_begin[], vp_host_end[];
 #define POLL_S 2
 #define HURRY_MS 60000
 #define WATCH_GAME_MS 200
+#define WATCH_RPF_MS 50
+#define WATCH_FAST_MS 15
 #ifndef ENTER_MS
 #define ENTER_MS 6000
 #define ENTER_AFTER_MS 500
@@ -100,9 +102,6 @@ static uint64_t now_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
-#ifdef MODS_FOLDER
-static int g_models_in;
-#endif
 static uint64_t g_born;
 static int settled(void) { return now_ms() - g_born >= SETTLE_MS; }
 static void tell_time(const char* what) { printf("tiempo: %s, a los %llu ms de abrirse el juego\n", what, (unsigned long long)(now_ms() - g_born)); }
@@ -124,21 +123,12 @@ static void sync_files(int pid) {
 
 static void print_log(int pid) {
     uint64_t v[2];
-    if (mem_read(pid, base_glob + offsetof(struct VpHead, log_text), v, sizeof v)) return;
+    if (!base_glob || mem_read(pid, base_glob + offsetof(struct VpHead, log_text), v, sizeof v)) return;
     if (v[1] == g_log_seen) return;
-    if (v[1] - g_log_seen > VP_LOG_SIZE) g_log_seen = v[1] - VP_LOG_SIZE;
-    while (g_log_seen < v[1]) {
-        char b[513];
-        const uint64_t at = g_log_seen % VP_LOG_SIZE;
-        uint64_t n = v[1] - g_log_seen;
-        if (n > sizeof b - 1) n = sizeof b - 1;
-        if (n > VP_LOG_SIZE - at) n = VP_LOG_SIZE - at;
-        if (mem_read(pid, v[0] + at, b, (uint32_t)n)) break;
-        say_raw(b, n);
-        g_log_seen += n;
-    }
+    mem_drain_ring(pid, v[0], VP_LOG_SIZE, v[1], &g_log_seen, say_raw);
     say_keep();
 }
+static void drain_logs(int pid) { print_log(pid); rpfmod_drain_log(pid); }
 
 static int read_mode(void) {
     char txt[16] = {0};
@@ -197,29 +187,64 @@ static uint32_t serve_one(int pid, const struct Fetch* f) {
     return mem_write(pid, f->dst, body, e->size) ? FETCH_FAILED : FETCH_DONE;
 }
 
-static int patch(int pid, uint64_t fn, uint64_t dest);
+static int patch_game_code(int pid, uint64_t addr, const void* bytes, size_t len) {
+    uint8_t saved[16];
+    if (len > sizeof saved || mem_read(pid, addr, saved, len)) return 0;
+    if (kill(pid, SIGSTOP) != 0) return 0;
+    usleep(3000);
+    const int mode = g_only_data ? MEM_XO_CODE : MEM_SAFE;
+    const int ok = mem_write_verify(pid, addr, bytes, len, mode) == 0;
+    if (!ok) mem_write_verify(pid, addr, saved, len, mode);
+    kill(pid, SIGCONT);
+    return ok;
+}
 
 static uint32_t serve_watch(int pid, int n, const struct VpWatch* w) {
-    uint8_t code[PROLOGUE_LEN], hook[HOOK_STEP], check[HOOK_STEP];
-    const uint64_t tramp = tramp_va(g_near, HOOK_WATCH + n), original = g_only_data ? w->fn : tramp;
-    if (g_only_data) {
-        const int bad = !w->native || mem_write(pid, g_watches + (uint64_t)n * sizeof *w + offsetof(struct VpWatch, original), &original, sizeof original) ||
+    uint8_t code[16], hook[HOOK_STEP], jmp[PROLOGUE_MAX];
+    if (w->kind == VP_WATCH_PATCH) {
+        if (!w->original || w->original > 8) return VP_WATCH_FAILED;
+        const size_t len = (size_t)w->original;
+        const int patched = patch_game_code(pid, w->fn, &w->stub, len);
+        printf("parche %d en 0x%llx (%zu bytes): %s\n", n, (unsigned long long)w->fn, len, patched ? "puesto" : "fallo");
+        return patched ? VP_WATCH_ON : VP_WATCH_FAILED;
+    }
+    const uint64_t tramp = tramp_va(g_near, HOOK_WATCH + n);
+    const uint64_t orig_va = g_watches + (uint64_t)n * sizeof *w + offsetof(struct VpWatch, original);
+    if (g_only_data && w->kind == VP_WATCH_NATIVE) {
+        const int bad = mem_write(pid, orig_va, &w->fn, sizeof w->fn) ||
                         gate_add(pid, g_near, HOOK_WATCH + n, w->fn, w->stub);
-        printf("vigia %d: 0x%llx %s\n", n, (unsigned long long)w->fn, !bad ? "puesto en la puerta" : w->native ? "no pude ponerlo" : "no es de los guiones, entrando por datos no se puede");
+        if (bad) {
+            const uint64_t zero = 0;
+            mem_write(pid, orig_va, &zero, sizeof zero);
+        }
+        printf("vigia %d: 0x%llx %s\n", n, (unsigned long long)w->fn, !bad ? "puesto en la puerta" : "no pude ponerlo");
         return bad ? VP_WATCH_FAILED : VP_WATCH_ON;
     }
-    if (mem_read(pid, w->fn, code, sizeof code) || !known_entry(code)) {
-        printf("vigia %d: 0x%llx no empieza como se espera\n", n, (unsigned long long)w->fn);
+    if (mem_read(pid, w->fn, code, sizeof code)) {
+        printf("vigia %d: 0x%llx no se puede leer\n", n, (unsigned long long)w->fn);
         return VP_WATCH_FAILED;
     }
-    if (make_hook(hook, g_near, HOOK_WATCH + n, w->fn, code, w->stub) || mem_write(pid, tramp, hook, sizeof hook) ||
-        mem_read(pid, tramp, check, sizeof check) || memcmp(check, hook, sizeof hook) ||
-        mem_write(pid, g_watches + (uint64_t)n * sizeof *w + offsetof(struct VpWatch, original), &tramp, sizeof tramp) ||
-        patch(pid, w->fn, jump_va(g_near, HOOK_WATCH + n)) != INSTALLED) {
-        printf("vigia %d: no pude engancharlo\n", n);
+    const int plen = prologue_len(code);
+    if (!plen) {
+        printf("vigia %d: 0x%llx no empieza como se espera (%02x %02x %02x %02x %02x %02x)\n", n, (unsigned long long)w->fn,
+               code[0], code[1], code[2], code[3], code[4], code[5]);
         return VP_WATCH_FAILED;
     }
-    printf("vigia %d puesto en 0x%llx\n", n, (unsigned long long)w->fn);
+    memset(jmp, 0x90, sizeof jmp);
+    if (make_hook_len(hook, g_near, HOOK_WATCH + n, w->fn, code, plen, w->stub) ||
+        make_jmp(jmp, w->fn, jump_va(g_near, HOOK_WATCH + n)) ||
+        mem_write_verify(pid, tramp, hook, sizeof hook, MEM_SAFE) ||
+        mem_write(pid, orig_va, &tramp, sizeof tramp)) {
+        printf("vigia %d: no pude preparar trampolin para 0x%llx\n", n, (unsigned long long)w->fn);
+        return VP_WATCH_FAILED;
+    }
+    if (!patch_game_code(pid, w->fn, jmp, (size_t)plen)) {
+        const uint64_t zero = 0;
+        mem_write(pid, orig_va, &zero, sizeof zero);
+        printf("vigia %d: no pude parchear 0x%llx\n", n, (unsigned long long)w->fn);
+        return VP_WATCH_FAILED;
+    }
+    printf("vigia %d puesto en 0x%llx (%d bytes)\n", n, (unsigned long long)w->fn, plen);
     return VP_WATCH_ON;
 }
 
@@ -230,7 +255,13 @@ static int serve_watches(int pid) {
     for (int i = 0; i < VP_WATCHES; i++) {
         if (w[i].state != VP_WATCH_WANTED) continue;
         const uint32_t state = serve_watch(pid, i, &w[i]);
-        if (mem_write(pid, g_watches + (uint64_t)i * sizeof w[0] + offsetof(struct VpWatch, state), &state, sizeof state)) return -1;
+        const uint64_t slot_va = g_watches + (uint64_t)i * sizeof w[0];
+        if (w[i].kind == VP_WATCH_PATCH) {
+            uint64_t cur_stub = 0;
+            if (!mem_read(pid, slot_va + offsetof(struct VpWatch, stub), &cur_stub, sizeof cur_stub) && cur_stub != w[i].stub)
+                continue;
+        }
+        if (mem_write(pid, slot_va + offsetof(struct VpWatch, state), &state, sizeof state)) return -1;
     }
     return 0;
 }
@@ -249,12 +280,13 @@ static int serve_photos(int pid) {
 
 static void wait_and_serve(int pid) {
     static int busy;
-    for (int ms = 0, photos = 0, watches = 0, step; ms < POLL_S * 1000; ms += step) {
+    for (int ms = 0, photos = 0, watches = 0, logs = 0, step; ms < POLL_S * 1000; ms += step) {
         step = busy > 0 ? READ_POLL_MS : READ_IDLE_MS;
         usleep((useconds_t)step * 1000);
         const int served = serve_reads(pid, g_reads);
-        if (served < 0) return;
+        if (served < 0) { drain_logs(pid); return; }
         busy = served ? READ_CALM_MS : busy - step;
+        if (ms >= logs) { logs = ms + 100; drain_logs(pid); }
         if (ms >= watches && (watches = ms + WATCH_POLL_MS, serve_watches(pid))) return;
         if (ms >= photos && (photos = ms + ASSET_POLL_MS, serve_photos(pid))) return;
     }
@@ -271,169 +303,8 @@ static uint64_t real_pad_read(int pid) {
     return v;
 }
 
-static uint64_t kernel_function(int pid, const char* name) {
-    static const char* const kLibraries[] = {"libkernel.sprx", "libkernel.prx", "libkernel_web.sprx", "libkernel_sys.sprx"};
-    for (size_t i = 0; i < sizeof kLibraries / sizeof kLibraries[0]; i++) {
-        uint32_t handle = 0;
-        if (kernel_dynlib_handle(pid, kLibraries[i], &handle)) continue;
-        const uint64_t at = (uint64_t)kernel_dynlib_dlsym(pid, handle, name);
-        if (at < NEAR_GAME || at >> 47) continue;
-        printf("%s: 0x%llx (%s)\n", name, (unsigned long long)at, kLibraries[i]);
-        return at;
-    }
-    printf("%s: no la encuentro\n", name);
-    return 0;
-}
-
-#define BEHIND_GAP (2ull << 20)
-#define NEW_MEMORY 0x5012u
-struct Memory { uint64_t code, near_page, pc, dlls; };
-
-static uint64_t find_room(int pid, uint64_t size) {
-    size_t n = 0;
-    struct Region* const m = mem_map(pid, &n);
-    const uint64_t at = m ? map_hole(m, n, g_game->image_end + BEHIND_GAP, g_only_data ? GAME_HOME + g_shift + GATE_REACH - NEAR_SIZE : NEAR_GAME, size) : 0;
-    free(m);
-    return at;
-}
-
-static int clear_new(const struct Borrow* b, uint64_t clear, uint64_t at, uint64_t size) {
-    const uint64_t args[6] = {at, 0, size};
-    uint64_t got = 0;
-    return borrow_call(b, clear, args, &got) || got != at ? -1 : 0;
-}
-
-static int map_new(const struct Borrow* b, uint64_t map, uint64_t last_error, uint64_t clear, uint64_t at, uint64_t size) {
-    const uint64_t args[6] = {at, size, PROT_RW, NEW_MEMORY, ~0ull, 0}, none[6] = {0};
-    uint64_t got = 0, where = 0;
-    uint32_t error = 0;
-    if (!at || borrow_call(b, map, args, &got)) return -1;
-    if (got == at) return clear_new(b, clear, at, size);
-    if (!borrow_call(b, last_error, none, &where)) mem_read(b->pid, where, &error, sizeof error);
-    printf("reserva: pedi 0x%llx y dio 0x%llx, error %u\n", (unsigned long long)at, (unsigned long long)got, error);
-    return -1;
-}
-
-static struct VpPcRequest* pc_wanted(uint8_t* blob, size_t len) {
-    for (size_t at = 0; at + sizeof(struct VpPcRequest) <= len; at += 8) {
-        struct VpPcRequest* const r = (struct VpPcRequest*)(blob + at);
-        if (r->magic == VP_PC_MAGIC && !r->base && r->count && r->count <= VP_PC_PIECES) return r;
-    }
-    return 0;
-}
-static int pc_sane(const struct VpPcRequest* r) {
-    for (uint32_t i = 0; i < r->count; i++)
-        if (r->pieces[i].rva % VP_PC_PAGE || r->pieces[i].size % VP_PC_PAGE || !r->pieces[i].size || (uint64_t)r->pieces[i].rva + r->pieces[i].size > r->span) return 0;
-    return 1;
-}
-
-static uint64_t import_at(int pid, uint64_t slot) {
-    uint64_t fn = 0;
-    return mem_read(pid, slot, &fn, sizeof fn) || fn < NEAR_GAME || fn >> 47 ? 0 : fn;
-}
-
-static uint64_t ask_block(const struct Borrow* b, uint64_t get, uint64_t clear, uint64_t size, uint64_t* raw, const char* what) {
-    const uint64_t ask[6] = {size + GAME_PAGE};
-    uint64_t got = 0;
-    *raw = 0;
-    if (borrow_call(b, get, ask, &got)) return 0;
-    if (!got || got >> 47) { printf("reserva: el juego no da %llu KB para %s\n", (unsigned long long)(size >> 10), what); return 0; }
-    *raw = got;
-    got = (got + GAME_PAGE - 1) & ~(GAME_PAGE - 1);
-    return clear_new(b, clear, got, size) ? 0 : got;
-}
-
-static void give_back(const struct Borrow* b, uint64_t raw) {
-    const uint64_t args[6] = {raw}, drop = raw ? import_at(b->pid, g_game->slot_free) : 0;
-    uint64_t none = 0;
-    if (drop) borrow_call(b, drop, args, &none);
-}
-
-enum { ASK_DONE, ASK_FAILED, ASK_LATER };
-static int ask_memory(const struct Borrow* b, uint64_t size, const struct VpPcRequest* pc, uint64_t dlls, struct Memory* out) {
-    const int pid = b->pid;
-    const uint64_t map = kernel_function(pid, "mmap"), last_error = kernel_function(pid, "__error");
-    const uint64_t left = kernel_function(pid, "sceKernelAvailableFlexibleMemorySize");
-    const uint64_t ask_left[6] = {b->errand + offsetof(struct Errand, out)};
-    const uint64_t get = import_at(pid, g_game->slot_malloc), clear = import_at(pid, g_game->slot_memset);
-    uint64_t got = 0, raw = 0, raw_dlls = 0;
-    struct Errand e;
-    if (!map || !last_error || !get || !clear) { printf("reserva: falta una funcion del sistema\n"); return ASK_FAILED; }
-    if (left && !borrow_call(b, left, ask_left, &got) && !got && !mem_read(pid, b->errand, &e, sizeof e))
-        printf("reserva: al juego le quedan %llu KB de memoria flexible\n", (unsigned long long)(e.out[0] >> 10));
-
-    out->code = ask_block(b, get, clear, size, &raw, "la capa y los mods");
-    if (out->code && dlls) out->dlls = ask_block(b, get, clear, dlls, &raw_dlls, "las DLL grandes");
-    if (!out->code || (dlls && !out->dlls && b->by == BORROW_SLEEP)) {
-        give_back(b, raw), give_back(b, raw_dlls);
-        return b->by == BORROW_SLEEP ? ASK_LATER : ASK_FAILED;
-    }
-    out->near_page = find_room(pid, NEAR_SIZE);
-    int bad = map_new(b, map, last_error, clear, out->near_page, NEAR_SIZE);
-    out->pc = pc && !bad ? find_room(pid, pc->span) : 0;
-    for (uint32_t i = 0; pc && !bad && i < pc->count; i++)
-        if ((bad = !out->pc || map_new(b, map, last_error, clear, out->pc + pc->pieces[i].rva, pc->pieces[i].size))) printf("reserva: sin sitio para la imagen de PC\n");
-    if (bad) give_back(b, raw), give_back(b, raw_dlls);
-    return bad ? ASK_FAILED : ASK_DONE;
-}
-
-static int allow_code(int pid, uint64_t at, uint64_t size) {
-    size = (size + GAME_PAGE - 1) & ~(GAME_PAGE - 1);
-    return !physical_page(pid, at) || mem_make_executable(pid, at, size) || page_set_execute(pid, at, size, 1) ? -1 : 0;
-}
-
-static int reserve(int pid, uint64_t size, const struct VpPcRequest* pc, uint64_t dlls, struct Memory* out) {
-    struct Borrow b;
-    *out = (struct Memory){0};
-    if (pc && !pc_sane(pc)) { printf("reserva: la lista de trozos de PC no es valida\n"); return -1; }
-    int asked = ASK_LATER;
-    for (enum BorrowBy by = BORROW_SLEEP; by <= BORROW_DRAW && asked == ASK_LATER; by++) {
-        *out = (struct Memory){0};
-        printf("paso: escribo en el relleno del juego y le pido la memoria (%d)\n", by);
-        if (borrow_begin(pid, by, &b)) continue;
-        asked = ask_memory(&b, size, pc, dlls, out);
-        borrow_end(&b);
-        if (asked == ASK_DONE) printf("reserva: pedida %s\n", by == BORROW_SLEEP ? "mientras el juego carga" : "en el primer dibujo del juego");
-    }
-    if (asked != ASK_DONE) return -1;
-    printf("paso: hago ejecutable lo reservado\n");
-    int ok = !allow_code(pid, out->near_page, NEAR_SIZE) && !allow_code(pid, out->code, size);
-    for (uint32_t i = 0; ok && pc && i < pc->count; i++) ok = !allow_code(pid, out->pc + pc->pieces[i].rva, pc->pieces[i].size);
-    if (!ok) { printf("reserva: un trozo no quedo ejecutable\n"); return -1; }
-    printf("reserva: codigo %llu KB en 0x%llx, enganches en 0x%llx, imagen de PC en 0x%llx\n", (unsigned long long)(size >> 10),
-           (unsigned long long)out->code, (unsigned long long)out->near_page, (unsigned long long)out->pc);
-    if (out->dlls) printf("reserva: DLL grandes %llu KB en 0x%llx\n", (unsigned long long)(dlls >> 10), (unsigned long long)out->dlls);
-    return 0;
-}
-
-#define LARGE_REGION (16ull << 20)
-static void look(int pid) {
-    struct Borrow b;
-    size_t n = 0;
-    struct Region* const m = mem_map(pid, &n);
-    printf("mapa: %zu trozos\n", n);
-    for (size_t i = 0; m && i < n; i++)
-        if (m[i].begin < NEAR_GAME)
-            printf("  0x%09llx-0x%09llx %d\n", (unsigned long long)m[i].begin, (unsigned long long)m[i].end, m[i].protection);
-    int level = 0;
-    intptr_t where = 0;
-    for (size_t i = 0; m && i < n; i++) {
-        if (m[i].begin < NEAR_GAME || m[i].end - m[i].begin < LARGE_REGION) continue;
-        const uint64_t e = page_entry(pid, m[i].begin, &level, &where);
-        printf("  0x%llx %llu KB permisos %d pagina 0x%016llx nivel %d\n", (unsigned long long)m[i].begin,
-               (unsigned long long)((m[i].end - m[i].begin) >> 10), m[i].protection, (unsigned long long)e, level);
-    }
-    const uint64_t code = page_entry(pid, g_game->ped, &level, &where);
-    printf("pagina del codigo del juego: 0x%016llx nivel %d\n", (unsigned long long)code, level);
-    free(m);
-    const int found = !borrow_find(pid, &b);
-    if (g_only_data) printf("por datos: el juego empieza en 0x%llx; casillas de los guiones: %s\n", (unsigned long long)(GAME_HOME + g_shift), data_ready(pid) ? "como se esperan" : "distintas");
-    printf("relleno: codigo 0x%llx datos 0x%llx\n", (unsigned long long)b.code, (unsigned long long)b.errand);
-    const int known = kernel_function(pid, "mmap") && kernel_function(pid, "__error");
-    const uint64_t room = find_room(pid, NEAR_SIZE);
-    printf("hueco cerca: 0x%llx\n", (unsigned long long)room);
-    printf("mira: %s\n", found && known && room ? "todo listo para reservar" : "falta algo");
-}
+#include "reserve.h"
+#include "modhost.h"
 
 static int patch(int pid, uint64_t fn, uint64_t dest) {
     uint8_t jmp[JMP_LEN];
@@ -490,15 +361,6 @@ static void hook_logo(int pid, uint64_t base, const struct VpHead* h) {
     printf("logo de la pausa: %s\n", bad ? "no pude, se queda el del juego" : "enganchado");
 }
 
-static void warn_models(int pid) {
-#ifdef MODS_FOLDER
-    if (g_models_in && !box_sees(pid, CONVERTED_HOME))
-        notice("VIModLoader: the models will not show up: the game cannot see their files. Check " SAY_PATH);
-#else
-    (void)pid;
-#endif
-}
-
 static int let_mods_start(int pid, uint64_t base, int frame_hook) {
     const uint64_t real = g_only_data ? g_pad_real : frame_hook ? real_pad_read(pid) : 0, go = 1;
     return mem_write(pid, base + offsetof(struct VpHead, pad_real), &real, 8) || mem_write(pid, base + offsetof(struct VpHead, go), &go, 8) ? -1 : 0;
@@ -553,8 +415,6 @@ static int start_host(int pid, uint64_t base, const struct Data* data, const str
     unpatch_frame(pid, base, h);
     return GIVE_UP;
 }
-
-static struct { uint8_t* pack; size_t size; uint64_t dll_room; } g_from_folder;
 
 static uint8_t* pack_files(uint32_t* len) {
     uint8_t* const p = realloc(g_from_folder.pack, g_from_folder.size + SAVES_MAX);
@@ -684,122 +544,6 @@ static int has_prologue(int pid, uint64_t fn, const uint8_t want[PROLOGUE_LEN]) 
     return !mem_read(pid, fn, got, sizeof got) && !memcmp(got, want, sizeof got);
 }
 
-#ifdef MODS_FOLDER
-static uint8_t* read_host(size_t* len) {
-    *len = (size_t)(vp_host_end - vp_host_begin);
-    uint8_t* const p = malloc(*len);
-    if (p) memcpy(p, vp_host_begin, *len);
-    return p;
-}
-
-#define USB_DRIVES 8
-#define MOD_ROOTS (USB_DRIVES + 1)
-static char g_mod_names[256];
-
-static int mod_roots(const char* out[MOD_ROOTS]) {
-    static char usb[USB_DRIVES][64];
-    int n = 0;
-    out[n++] = MODS_HOME;
-    for (int i = 0; i < USB_DRIVES; i++) {
-        snprintf(usb[i], sizeof usb[i], "/mnt/usb%d/" MODS_FOLDER, i);
-        if (is_folder(usb[i])) out[n++] = usb[i];
-    }
-    return n;
-}
-
-static void prepare_say(const char* text) { printf("%s\n", text); }
-static void prepare_notice(const char* text) { notice("VIModLoader: %s", text); }
-static int prepare_open(void) { atomic_store(&g_page_busy, kPageModels); return screen_open(); }
-static const struct PrepareHooks kPrepareHooks = {prepare_say, prepare_notice, prepare_open, screen_set, screen_close};
-static const struct ManageHooks kManageHooks = {prepare_say, prepare_notice, page_busy, 0};
-
-static void prepare_turn(void) {
-    const char* roots[MOD_ROOTS];
-    if (!manage_pause()) return;
-    prepare_idle(roots, mod_roots(roots));
-    manage_resume();
-    atomic_store(&g_page_busy, 0);
-}
-
-static int g_data_shown = 1;
-static void show_data(int pid) {
-    static const char* const kSaid[] = {"no encuentro su caja", "ya lo ve", "puesto, solo de lectura", "no he podido"};
-    const int is = box_give(pid);
-    printf("/data para el juego: %s", kSaid[is]);
-    if (is == BOX_FAILED) printf(" (errno %d)", errno);
-    printf("\n");
-    if (is == BOX_GIVEN) g_data_shown = 2;
-}
-static void hide_data(void) {
-    if (!g_data_shown) return;
-    const int left = box_take();
-    if (g_data_shown == 2) printf("/data del juego: %s\n", left ? "aun en uso, lo quito luego" : "quitado");
-    g_data_shown = left != 0;
-}
-
-static void tell_needs(const char* const* roots, int count) {
-    struct ModSet s = {0};
-    struct NeedList list = {0};
-    for (int i = 0; i < count; i++) mods_add(&s, roots[i]);
-    mods_needs(&s, &list, needs_gather);
-    mods_free(&s);
-    for (int i = 0; i < list.count; i++) {
-        printf("mods: falta %s, que necesita: %s\n", list.line[i].what, list.line[i].users);
-        notice("VIModLoader: %s is missing.\nThis will not work without it: %s", list.line[i].what, list.line[i].users);
-    }
-}
-
-extern const uint8_t vp_tile_begin[], vp_tile_end[];
-static void* put_tile(void* unused) {
-    static const char* const kSaid[] = {"puesto", "ya estaba", "la otra vez no se acabo de poner: no lo intento mas", "no puedo escribir sus ficheros", "el sistema no lo admite"};
-    int code = 0;
-    const enum TileIs is = tile_put(SCREEN_PORT, vp_tile_begin, (size_t)(vp_tile_end - vp_tile_begin), tile_register, &code);
-    printf("icono del menu: %s", kSaid[is]);
-    if (is == TILE_REFUSED) printf(" (%08x)", (unsigned)code);
-    if (is == TILE_PUT) printf(", %s", g_tile_calls.install ? "solo el nuestro" : "repasando todas las aplicaciones");
-    printf("\n");
-    if (is == TILE_PUT) notice("VIModLoader: its icon is now in Media.");
-    return unused;
-}
-static void start_tile(void) {
-    pthread_t thread;
-    if (screen_port() != SCREEN_PORT) { printf("icono del menu: el puerto %d esta cogido, hoy no abrira la pagina\n", SCREEN_PORT); return; }
-    char want[64];
-    if (tile_due(want, SCREEN_PORT) == TILE_PUT) tile_calls();
-    if (!pthread_create(&thread, 0, put_tile, 0)) pthread_detach(thread);
-}
-
-static int read_mods(int pid) {
-    struct ModSet s = {0};
-    char game[1024];
-    const char* roots[MOD_ROOTS];
-    const int count = mod_roots(roots), held = page_hold();
-    if (prepare_look(roots, count, 0) == PREPARE_MISSING) notice("VIModLoader: there are new models to prepare. Close the game and wait for the notice.");
-    if (box_game(pid, game, sizeof game)) game_files(&s, game);
-    else printf("del juego: no encuentro su carpeta\n"), box_tell(pid);
-    tell_needs(roots, count);
-    mods_gather(&s, roots, count);
-    const int mods = s.mods, images = mods ? mods_images(&s, ASSETS_PATH) : 0, all = mods + s.loose;
-    printf("mods: %d (%s), %d ficheros en memoria (%zu KB) y %d en el disco, %d fuera, %d imagenes, %d modelos, %llu KB de codigo\n", mods, s.names, s.files, s.size >> 10, s.on_disk, s.skipped, images, s.loose, (unsigned long long)(s.dll_room >> 10));
-    snprintf(g_mod_names, sizeof g_mod_names, "%s", s.names);
-    if (s.loose) snprintf(g_mod_names + strlen(g_mod_names), sizeof g_mod_names - strlen(g_mod_names), "%s%d modelos", mods ? ", " : "", s.loose);
-    g_models_in = s.loose;
-    if (s.loose) show_data(pid);
-    free(g_from_folder.pack);
-    g_from_folder.pack = s.pack, g_from_folder.size = s.size, g_from_folder.dll_room = s.dll_room;
-    s.pack = 0;
-    mods_free(&s);
-    if (held) manage_resume();
-    return all;
-}
-#else
-static uint8_t* read_host(size_t* len) {
-    uint8_t* const p = slurp(BLOB_PATH, len);
-    if (!p) printf("no puedo leer " BLOB_PATH "\n");
-    return p;
-}
-#endif
-
 static int same_contract(const struct VpHead* h, size_t len) {
     if (h->magic != VP_HEAD_MAGIC) { printf("fallo: " BLOB_PATH " no es un host.bin\n"); return 0; }
     if (h->abi != VP_HEAD_ABI) {
@@ -849,6 +593,7 @@ static int install(int pid) {
     if (mode == VP_MODE_LOOK) { look(pid); return GIVE_UP; }
 #ifdef MODS_FOLDER
     if (!read_mods(pid)) {
+        if (rpfmod_active(pid)) { printf("solo mods RPF activos\n"); return GIVE_UP; }
         const int off = mods_any(MODS_OFF);
         printf("no hay mods puestos%s\n", off ? ", pero si apagados" : "");
         notice(off ? "VIModLoader: your mods are turned off.\nClose the game and turn them on in VIModLoader." : "VIModLoader: no mods in " MODS_HOME);
@@ -890,13 +635,14 @@ static int install(int pid) {
 
 static int g_door = -1;
 static int only_loader(void) {
-    const int s = g_door = socket(AF_INET, SOCK_STREAM, 0);
+    const int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return 0;
-    struct sockaddr_in a = {0};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(LOCK_PORT);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    return bind(s, (struct sockaddr*)&a, sizeof a) == 0 && listen(s, 1) == 0;
+    int one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(LOCK_PORT), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    if (bind(s, (struct sockaddr*)&a, sizeof a) || listen(s, 1)) { close(s); return 0; }
+    g_door = s;
+    return 1;
 }
 
 static void print_counters(int pid) {
@@ -960,21 +706,17 @@ static int know_game(int pid) {
     printf("\nprimera pagina: 0x%016llx\n", (unsigned long long)page_entry(pid, base, &level, &where));
     return GAME_STRANGE;
 }
-static void tell_strange(int pid) {
-#ifdef MODS_FOLDER
-    static const char* const kTitles[] = {"PPSA38500", "PPSA01547"};
-    char title[BOX_TITLE + 1];
-    for (size_t i = 0; box_title(pid, title) && i < sizeof kTitles / sizeof *kTitles; i++)
-        if (!strcmp(title, kTitles[i])) { notice(g_hidden ? "VIModLoader: this console protects the game code. It will open without mods." : "VIModLoader: this version of the game is not supported. It will open without mods."); return; }
-#else
-    (void)pid;
-#endif
+static int watch_step(int seen, int entering) {
+    if (entering && now_ms() - g_born < HURRY_MS) return WATCH_FAST_MS;
+    if (seen < 0 && rpfmod_has_dir()) return WATCH_RPF_MS;
+    return WATCH_GAME_MS;
 }
 
 static void wait_for_game(int seen, int entering) {
     kernel_rest();
-    for (int ms = 0; ms < POLL_S * 1000; ms += WATCH_GAME_MS) {
-        usleep(WATCH_GAME_MS * 1000);
+    const int step = watch_step(seen, entering);
+    for (int ms = 0; ms < POLL_S * 1000; ms += step) {
+        usleep((useconds_t)step * 1000);
         if ((entering && now_ms() - g_born < HURRY_MS) || find_game() != seen) return;
     }
 }
@@ -983,15 +725,6 @@ static int hook_present(int pid) {
     if (g_only_data) return gate_there(pid);
     uint8_t b = 0;
     return mem_read(pid, g_game->ped, &b, 1) || b == 0xe9;
-}
-
-static void announce(int st) {
-#ifdef MODS_FOLDER
-    if (st == INSTALLED) notice("VIModLoader: mods loaded\n%s", g_mod_names);
-    else if (g_mod_names[0]) notice("VIModLoader: could not load the mods. Check " SAY_PATH);
-#else
-    (void)st;
-#endif
 }
 
 static void tell_taken(void) {
@@ -1073,7 +806,7 @@ int main(void) {
         page_turn(g_door, pid >= 0);
 #endif
         if (pid < 0) {
-            if (!idle++) disk_let_go(), printf("sin juego\n");
+            if (!idle++) disk_let_go(), rpfmod_reset(), printf("sin juego\n");
             done = -1;
 #ifdef MODS_FOLDER
             hide_data();
@@ -1083,9 +816,17 @@ int main(void) {
         }
         idle = 0;
         if (fresh) strange = 0;
-        if (pid == gave_up) continue;
+        if (pid == gave_up) {
+            if (rpfmod_try_patch(pid, g_born, now_ms()) == 0) entering = 1;
+            rpfmod_drain_log(pid);
+#ifdef MODS_FOLDER
+            if (rpfmod_active(pid) && now_ms() - g_born >= STARTS_GOOD_MS) starts_good();
+#endif
+            continue;
+        }
         if (pid == done) {
-            print_log(pid);
+            if (rpfmod_try_patch(pid, g_born, now_ms()) == 0) entering = 1;
+            drain_logs(pid);
             sync_files(pid);
             print_counters(pid);
 #ifdef MODS_FOLDER
@@ -1097,10 +838,17 @@ int main(void) {
         if (fresh) printf("juego nuevo, pid %d\n", pid), g_game = 0;
         if (!g_game) {
             const int known = know_game(pid);
-            if (known == GAME_STRANGE) gave_up = pid, tell_strange(pid);
-            if (known != GAME_KNOWN) { entering = known == GAME_WAIT; continue; }
+            if (known == GAME_STRANGE) gave_up = pid, tell_strange(pid, g_hidden);
+            if (known != GAME_KNOWN) {
+                if (rpfmod_try_patch(pid, g_born, now_ms()) == 0) entering = 1;
+                rpfmod_drain_log(pid);
+                if (known == GAME_WAIT) entering = 1;
+                continue;
+            }
         }
-        if (!can_enter(pid)) { entering = 1; continue; }
+        const int rpf_st = rpfmod_try_patch(pid, g_born, now_ms());
+        rpfmod_drain_log(pid);
+        if (rpf_st == 0 || !can_enter(pid)) { entering = 1; continue; }
         base_glob = 0;
 #ifdef MODS_FOLDER
         starts_begin();

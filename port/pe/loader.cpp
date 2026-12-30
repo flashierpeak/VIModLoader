@@ -28,10 +28,13 @@ uint8_t* g_room = g_own_room;
 size_t g_room_size = sizeof g_own_room, g_room_used;
 Image g_images[kDlls];
 char g_paths[kDlls][kVfsName + 8];
+struct Builtin { const char* name; const Table* (*table)(); };
+constexpr Builtin kBuiltins[] = {{"ViceHook.dll", &vicehook_table}, {"UiKit.dll", &uikit_table}};
+constexpr int kBuiltinsCount = sizeof kBuiltins / sizeof kBuiltins[0];
 const char* const kWindows[] = {"kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdiplus.dll", "winmm.dll", "ucrtbase.dll", "xinput1_4.dll", "bcrypt.dll",
                                  "advapi32.dll", "shell32.dll", "gdi32.dll", "xaudio2_9.dll", "xaudio2_8.dll"};
 constexpr int kWindowsCount = sizeof kWindows / sizeof kWindows[0];
-uint8_t g_bases[1 + kWindowsCount];
+uint8_t g_bases[kBuiltinsCount + kWindowsCount];
 int g_count;
 
 bool ends_with(const char* s, const char* end) {
@@ -52,16 +55,27 @@ Status put(const Candidate& c, Image* image) {
     return s;
 }
 
+const char* basename_of(const char* path, char sep) {
+    const char* const slash = strrchr(path, sep);
+    return slash ? slash + 1 : path;
+}
+
 bool load(const Candidate& c) {
+    char norm[sizeof g_paths[0]];
+    if (snprintf(norm, sizeof norm, "%s", c.name) >= static_cast<int>(sizeof norm))
+        return logf("[pe] %s no carga: ruta demasiado larga", c.name), false;
+    for (char* p = norm; *p; p++) *p = *p == '/' ? '\\' : static_cast<char>(vp_disk_letter(*p));
+    const char* const leaf = basename_of(norm, '\\');
+    if (const Module* const have = module_find(leaf); have && (have->table || have->windows))
+        return logf("[pe] %s: uso la interna", leaf), false;
     if (g_count == kDlls) return logf("[pe] no caben mas DLL: %s", c.name), false;
+    if (c.placed && !c.placed->placed) return logf("[pe] %s no carga: el cargador no encontro memoria para ella", leaf), false;
     Image& image = g_images[g_count];
-    char* const path = g_paths[g_count];
-    strcpy(path, c.name);
-    for (char* p = path; *p; p++) *p = *p == '/' ? '\\' : static_cast<char>(vp_disk_letter(*p));
-    const char* const name = strrchr(path, '\\') + 1;
-    if (c.placed && !c.placed->placed) return logf("[pe] %s no carga: el cargador no encontro memoria para ella", name), false;
     const Status s = put(c, &image);
-    if (s != Status::Ok) return logf("[pe] %s no carga: %s", name, status_name(s)), false;
+    if (s != Status::Ok) return logf("[pe] %s no carga: %s", leaf, status_name(s)), false;
+    char* const path = g_paths[g_count];
+    strcpy(path, norm);
+    const char* const name = basename_of(path, '\\');
     if (!threads_add_image(&image) || !module_add({name, path, image.base, image.size, &image, nullptr, false}))
         return logf("[pe] %s no carga: no caben mas modulos", name), false;
     g_count++;
@@ -97,18 +111,20 @@ int load_mods(uint8_t* room, size_t size) {
     static_assert(kTlsGame == kTlsSlots - 1, "el hueco del juego, detras de los de los modulos");
     if (placed && thread_game()) thread_game()->tls[kTlsGame] = pc_script_install(pc_base());
     module_add({"game.exe", "game.exe", reinterpret_cast<uint8_t*>(pc_base()), pc_size(), nullptr, nullptr, false});
-    module_add({"ViceHook.dll", "ViceHook.dll", &g_bases[0], 1, nullptr, vicehook_table(), false});
+    for (int i = 0; i < kBuiltinsCount; i++)
+        module_add({kBuiltins[i].name, kBuiltins[i].name, &g_bases[i], 1, nullptr, kBuiltins[i].table(), false});
     for (int i = 0; i < kWindowsCount; i++)
-        module_add({kWindows[i], kWindows[i], &g_bases[1 + i], 1, nullptr, nullptr, true});
+        module_add({kWindows[i], kWindows[i], &g_bases[kBuiltinsCount + i], 1, nullptr, nullptr, true});
     files_open_game();
     int started = 0;
-    for (Candidate c = next_dll("mods/", nullptr); c.name; c = next_dll("mods/", c.name)) started += load(c);
+    for (Candidate c = next_dll("mods/", nullptr); c.name; c = next_dll("mods/", c.name))
+        if (load(c)) started++;
     return started;
 }
 
 static void load_plugin(const Candidate& c) {
     const int at = g_count;
-    if (load(c)) vise_add(&g_images[at], strrchr(g_paths[at], '\\') + 1);
+    if (load(c)) vise_add(&g_images[at], basename_of(g_paths[at], '\\'));
 }
 static void load_package(const char* folder) {
     char name[kVfsName];
@@ -125,7 +141,7 @@ static void load_package(const char* folder) {
     while (close && (from = find(from, close, '"'))) {
         const char* const to = find(++from, close, '"');
         if (!to || snprintf(name, sizeof name, "%s%.*s", folder, static_cast<int>(to - from), from) >= static_cast<int>(sizeof name)) break;
-        const char* const leaf = strrchr(name, '/') + 1;
+        const char* const leaf = basename_of(name, '/');
         char where[kVfsName] = "";
         memcpy(where, name, static_cast<size_t>(leaf - name)), where[leaf - name] = '\0';
         Candidate c = next_dll(where, nullptr);

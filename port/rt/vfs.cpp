@@ -68,11 +68,12 @@ void drop(VfsFile* f) {
 }
 bool never_written(const VfsFile* f) { return !f->data && !f->removed; }
 
-VfsFile* grow(VfsFile* f, size_t size, size_t room) {
+VfsFile* grow(VfsFile* f, size_t size, size_t room, bool preserve) {
     if (size <= f->capacity && f->capacity) return begin(f), f;
     char* const p = room > size && room >> 32 == 0 ? static_cast<char*>(malloc(room)) : nullptr;
     if (!p) return nullptr;
-    if (f->size) memcpy(p, f->data, f->size);
+    const size_t copy = preserve ? (f->size < room ? f->size : room) : 0;
+    if (copy) memcpy(p, f->data, copy);
     char* const old = f->capacity ? f->data : nullptr;
     begin(f);
     f->data = p;
@@ -82,15 +83,11 @@ VfsFile* grow(VfsFile* f, size_t size, size_t room) {
 }
 
 bool store(VfsFile* f, const void* data, size_t size) {
-    const uint32_t before = f->size;
-    begin(f);
-    if (size > f->capacity) f->size = 0;
-    if (!grow(f, size, size + size / 2 + 64)) {
-        f->size = before, ready(f);
+    if (!grow(f, size, size + size / 2 + 64, false)) {
         if (never_written(f)) drop(f);
         return false;
     }
-    memcpy(f->data, data, size);
+    if (size) memcpy(f->data, data, size);
     f->size = static_cast<uint32_t>(size);
     f->removed = 0;
     touched(f);
@@ -160,8 +157,12 @@ VfsFile* with_room(const char* path, size_t size) {
         f = vfs_stat(path, &there) ? nullptr : find_or_add(name);
     }
     if (!f) return nullptr;
-    if (f->removed) f->size = 0, f->removed = 0;
-    if (grow(f, size, (size > f->size ? size : f->size) * 3 / 2 + 64)) return f;
+    const bool was_removed = f->removed != 0;
+    const size_t cur = was_removed ? 0 : f->size;
+    if (grow(f, size, (size > cur ? size : cur) * 3 / 2 + 64, !was_removed)) {
+        if (was_removed) f->size = 0, f->removed = 0;
+        return f;
+    }
     if (never_written(f)) drop(f);
     return nullptr;
 }
@@ -204,10 +205,11 @@ const VfsFile* vfs_bring(const char* path) {
 }
 
 bool vfs_write_at(const char* path, size_t at, const void* data, size_t size) {
+    if (size > ~size_t{0} - at) return false;
     VfsFile* const f = with_room(path, at + size);
     if (!f) return false;
     if (at > f->size) memset(f->data + f->size, 0, at - f->size);
-    memcpy(f->data + at, data, size);
+    if (size) memcpy(f->data + at, data, size);
     if (at + size > f->size) f->size = static_cast<uint32_t>(at + size);
     touched(f);
     return true;

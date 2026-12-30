@@ -7,7 +7,7 @@ from juego import IMAGE_BASE
 from farlink import head_offset
 
 STEPS = (0x30510000, 0x1ba74000)
-NOT_ADDRESSES = {'host_font.h', 'host_mark.h', 'host_textures.h', 'host_pc_natives.h', 'vise_natives.h', 'host_loader.h', 'host_slack.h'}
+NOT_ADDRESSES = {'host_font.h', 'host_mark.h', 'host_textures.h', 'host_pc_natives.h', 'host_rpf.h', 'host_script_map.h', 'vise_natives.h', 'host_loader.h', 'host_slack.h'}
 NUMBERS = {'VP_VM_SIZE'}
 LITERAL = re.compile(r'(?<![\w.])(0x[0-9a-fA-F]+|[1-9]\d*)(?=(?:ull|ul|u|ULL|UL|U)?\b)')
 

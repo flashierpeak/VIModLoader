@@ -62,10 +62,10 @@ uint64_t header() { return g_placed ? g_placed : reinterpret_cast<uint64_t>(vp_p
 template <class T> void put(uint32_t at, T v) { memcpy(reinterpret_cast<void*>(header() + at), &v, sizeof v); }
 
 struct Known { uint32_t rva, size; };
-constexpr int kKnownMax = 320;
+constexpr int kKnownMax = 640;
 Known g_known[kKnownMax];
 int g_known_count;
-constexpr int kCodePages = 256;
+constexpr int kCodePages = 512;
 uint32_t g_code[kCodePages];
 int g_code_count;
 constexpr uint64_t kPage = 0x1000;

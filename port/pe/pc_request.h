@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 #define VP_PC_MAGIC 0x31474d4943505056ull
-#define VP_PC_PIECES 160
+#define VP_PC_PIECES 256
 #define VP_PC_PAGE 0x4000u
 
 struct VpPcPiece { uint32_t rva, size; };
