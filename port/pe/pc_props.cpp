@@ -305,10 +305,13 @@ uint32_t start_picture(uint64_t manager, int32_t* index, const Request* r) {
 }
 
 uint8_t find_slot(const uint8_t* desc, uint32_t name, uint8_t kind) {
-    constexpr uint64_t kSlots = 0x50, kCount = 4, kSlot = 16, kKind = 12;
+    // Every slot has two names. The game looks through all the first ones, then through all the second ones.
+    constexpr uint64_t kSlots = 0x50, kCount = 4, kSlot = 16, kNames[] = {0, 4}, kKind = 12;
     const uint64_t slots = desc ? at<uint64_t>(address(desc) + kSlots) : 0;
-    for (uint32_t i = 0; slots && i < desc[kCount]; i++)
-        if (at<uint32_t>(slots + i * kSlot) == name && at<uint8_t>(slots + i * kSlot + kKind) == kind) return static_cast<uint8_t>(i + 1);
+    if (slots && g_note_reads && host_readable(slots, desc[kCount] * kSlot)) keep_part(slots, desc[kCount] * kSlot, kHeld, reinterpret_cast<const void*>(slots));
+    for (const uint64_t which : kNames)
+        for (uint32_t i = 0; slots && i < desc[kCount]; i++)
+            if (at<uint32_t>(slots + i * kSlot + which) == name && at<uint8_t>(slots + i * kSlot + kKind) == kind) return static_cast<uint8_t>(i + 1);
     return 0;
 }
 
@@ -372,6 +375,9 @@ uint64_t pc_props_buffer(uint32_t count, uint32_t stride, uint32_t use, const ui
 void pc_props_seen(uint64_t from, uint64_t n, const void* got) {
     if (!g_note_reads || g_note_reads > kNoteReads || n > 0x1000) return;
     if (keep_part(from, static_cast<uint32_t>(n), got ? kRead : kRefused, got)) g_note_reads++;
+    // A model is read this much at a time, and the rest of it lies right behind.
+    constexpr uint64_t kModelRead = 0x100, kStep = 0x1000, kRest = 0x4000;
+    for (uint64_t o = 0; got && n == kModelRead && o < kRest && host_readable(from + o, kStep); o += kStep) keep_part(from + o, kStep, kHeld, reinterpret_cast<const void*>(from + o));
 }
 
 bool pc_props_note(uint8_t* note) {
