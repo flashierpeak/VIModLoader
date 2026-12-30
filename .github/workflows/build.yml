@@ -44,6 +44,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" *.elf -R "$GITHUB_REPOSITORY" --clobber
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" *.elf -R "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Beta 0.36 fork (untested)" --notes "Unofficial fork of flashierpeak/VIModLoader, based on beta 0.35. NOT tested on a PS5. Back up your saves first.
 
           Adds RPF/DLC add-on pack support for game version 01.003.001 only, from upstream pull request #18 by EmmaTheEmu.
