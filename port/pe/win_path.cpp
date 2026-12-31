@@ -55,6 +55,15 @@ int MoveFileExW(const wchar_t* from, const wchar_t* to, uint32_t) {
 }
 
 int MoveFileW(const wchar_t* from, const wchar_t* to) { return MoveFileExW(from, to, 0); }
+int MoveFileExA(const char* from, const char* to, uint32_t flags) {
+    wchar_t a[kPathMax], b[kPathMax];
+    a[0] = 0;
+    b[0] = 0;
+    if (from) MultiByteToWideChar(CP_UTF8, 0, from, -1, a, kPathMax);
+    if (to) MultiByteToWideChar(CP_UTF8, 0, to, -1, b, kPathMax);
+    return MoveFileExW(a, b, flags);
+}
+
 int CopyFileW(const wchar_t* from, const wchar_t* to, int only_new) {
     char a[kVfsName], b[kVfsName];
     VfsStat s;
@@ -137,7 +146,7 @@ uint32_t GetSystemDirectoryW(wchar_t* out, uint32_t cap) { return put_wide("C:\\
 uint32_t GetWindowsDirectoryW(wchar_t* out, uint32_t cap) { return put_wide("C:\\Windows", out, cap); }
 
 const Row kRows[] = {
-    VP_ROW(GetFileAttributesW), VP_ROW(GetFileAttributesExW), VP_ROW(CreateDirectoryW), VP_ROW(DeleteFileW), VP_ROW(MoveFileExW),
+    VP_ROW(GetFileAttributesW), VP_ROW(GetFileAttributesExW), VP_ROW(CreateDirectoryW), VP_ROW(DeleteFileW), VP_ROW(MoveFileExW), VP_ROW(MoveFileExA),
     VP_ROW(MoveFileW), VP_ROW(CopyFileW), VP_ROW(FindFirstFileExW), VP_ROW(FindFirstFileW), VP_ROW(FindNextFileW), VP_ROW(FindClose),
     VP_ROW(GetCurrentDirectoryW), VP_ROW(GetFullPathNameW), VP_ROW(GetSystemDirectoryW), VP_ROW(GetWindowsDirectoryW),
 };
