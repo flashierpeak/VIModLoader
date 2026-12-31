@@ -4,6 +4,7 @@
 #include "compat.h"
 #include "controls.h"
 #include "console_host.h"
+#include "damage.h"
 #include "events.h"
 #include "game_clock.h"
 #include "host_draw.h"
@@ -11,6 +12,7 @@
 #include "host_look.h"
 #include "host_camera.h"
 #include "host_places.h"
+#include "host_damage.h"
 #include "host_doors.h"
 #include "host_lists.h"
 #include "host_loose.h"
@@ -269,6 +271,7 @@ void install_phone() {
     vp::paint_install({VP_PAINT_NATIVE_ID, VP_PAINT_NATIVE_VA, VP_WORLD_ITEM_CATALOG, VP_PAINT_COLOUR_CATALOG, static_cast<uint32_t>(VP_PAINT_LINK_TYPE)});
     vp::places_install({VP_PLACES_MISSION_FLAG, VP_PLACES_PROPERTIES, VP_PLACES_INTERIORS, VP_PLACES_ACTIONS, static_cast<uint32_t>(VP_PLACES_ACTION_COUNT)});
     vp::lists_install({{VP_LOOK_PED_POOL, VP_LISTS_CAR_POOL, VP_OBJECT_POOL}, VP_LISTS_NAME_OF, VP_LISTS_AIR_NAMES, VP_LISTS_AIR_VALUES, VP_LISTS_AIR_PUSH, VP_LABEL_TEXT_FN});
+    vp::damage_install({VP_DAMAGE_BULLETS, VP_DAMAGE_LIMBS, VP_DAMAGE_TAKE, VP_DAMAGE_MAY, VP_DAMAGE_DEATH, VP_DAMAGE_CLOCK, static_cast<uint32_t>(VP_LOOK_PED_CLASS)});
     vp::tuning_install({VP_TUNING_RELATIONSHIP, VP_TUNING_WEAPON_OF, VP_TUNING_SHEET, VP_TUNING_SPREAD, VP_TUNING_BLOOM, VP_TUNING_RECOVERY, VP_TUNING_SHOT, VP_TUNING_STORY_FLAG});
     vp::menuhooks_install({VP_MENU_LAYOUT, VP_MENU_EVENT, VP_LOOSE_GET_DEVICE, *(void* (**)(size_t))VP_SLOT_malloc, g_head.by_data != 0,
                             {VP_MENU_TOLD_FN, VP_MENU_TOLD_SCOPE, VP_MENU_TOLD_EVENT, static_cast<uint32_t>(VP_MENU_TOLD_AT), VP_MENU_LATE_EVENT,

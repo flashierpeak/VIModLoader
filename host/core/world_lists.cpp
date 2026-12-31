@@ -77,13 +77,29 @@ int list_all(Kind kind, WorldRef* out, int room) {
         if (!taken(l, i)) continue;
         const uint64_t it = l.first + static_cast<uint64_t>(i) * l.size;
         if (type && at<uint8_t>(it + kTypeAt) != type) continue;
-        alignas(16) WorldRef who = {};
-        reinterpret_cast<void (*)(uint64_t, WorldRef*, uint32_t)>(g_game.name_of)(it, &who, 0);
-        if (!who.a || !who.b || who.a == ~0ull || who.b == ~0ull) continue;
+        WorldRef who = {};
+        if (!list_name_of(it, &who)) continue;
         if (n < room) out[n] = who;
         n++;
     }
     return n;
+}
+
+bool list_name_of(uint64_t object, WorldRef* out) {
+    if (!g_game.name_of || !pointer(object) || !out) return false;
+    alignas(16) WorldRef who = {};
+    reinterpret_cast<void (*)(uint64_t, WorldRef*, uint32_t)>(g_game.name_of)(object, &who, 0);
+    if (!who.a || !who.b || who.a == ~0ull || who.b == ~0ull) return false;
+    *out = who;
+    return true;
+}
+
+uint32_t list_pool_number(Kind kind, uint64_t object) {
+    List l;
+    if (!list_of(kind, &l) || object < l.first) return kNoPoolNumber;
+    const uint64_t off = object - l.first, i = off / l.size;
+    if (off % l.size || i >= l.room) return kNoPoolNumber;
+    return (at<uint32_t>(l.spots + i * 4ull) & ~kNoPoolNumber) | static_cast<uint32_t>(i & kNoPoolNumber);
 }
 
 const char* game_label(uint32_t label) {

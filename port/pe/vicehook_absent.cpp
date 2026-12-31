@@ -60,7 +60,7 @@ const Row kRows[] = {
     VP_ROW_AS("phoneThreads", unknown), VP_ROW_AS("phoneMessages", unknown), VP_ROW_AS("phoneMessageState", unknown),
     VP_ROW_AS("phoneContacts", unknown), VP_ROW_AS("phoneSims", unknown), VP_ROW_AS("phoneSimThreads", unknown), VP_ROW_AS("phoneReminders", unknown),
     VP_ROW_AS("presentRegister", no), VP_ROW_AS("presentUnregister", no), VP_ROW_AS("presentSeen", no), VP_ROW_AS("captureScreen", no),
-    VP_ROW_AS("captureScreenState", unknown), VP_ROW_AS("hookInstall", no), VP_ROW_AS("hookRemove", no), VP_ROW_AS("patternFind", pattern_find),
+    VP_ROW_AS("captureScreenState", unknown), VP_ROW_AS("patternFind", pattern_find),
     VP_ROW_AS("rpfModInstall", rpf_job), VP_ROW_AS("rpfModUninstall", rpf_job), VP_ROW_AS("rpfModList", rpf_job),
     VP_ROW_AS("rpfModJobState", rpf_state), VP_ROW_AS("rpfModJobOutput", rpf_output), VP_ROW_AS("rpfModInfo", rpf_info),
 };

@@ -17,7 +17,8 @@ enum class PcCall : uint8_t {
     BoneIndex, EvalPose, ParentOf, SkeletonOf, HandleOf,
     PedsNear,
     Native,
-    Ahead0, Ahead1, Ahead2, Ahead3, Ahead4, Ahead5
+    Ahead0, Ahead1, Ahead2, Ahead3, Ahead4, Ahead5,
+    DeathComp, GameClock, DamageRequest, DamageTake, DamageMay, PedComponent
 };
 uint64_t pc_money_call(PcCall which);
 uint64_t pc_money_player();

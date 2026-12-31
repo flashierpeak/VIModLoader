@@ -12,6 +12,7 @@
 #include "gone.h"
 #include "hitch.h"
 #include "pc_ahead.h"
+#include "pc_damage.h"
 #include "pc_menu.h"
 #include "pc_places.h"
 #include "pc_pose.h"
@@ -396,6 +397,7 @@ void thread_breathe() {
 static bool back_from(Thread* me, bool waited, ui::Cost was) {
     pc_script_frame();
     pc_world_frame();
+    pc_damage_frame();
     pc_people_frame();
     pc_places_frame();
     pc_tuning_frame();

@@ -6,7 +6,9 @@
 
 #include "../../host/core/look.h"
 #include "../../host/core/shelf.h"
+#include "../win32/pcimage.h"
 #include "abi.h"
+#include "pc_pose.h"
 
 extern "C" {
 void nativeInit(uint64_t id);
@@ -39,6 +41,7 @@ uint32_t g_lives[kObjects];
 constexpr uint32_t kLives = 1u << 17;
 const Pool g_pool = {g_objects, sizeof(Object), kObjects, {}, g_lives, 0};
 const uint64_t g_no_methods[32] = {};
+uint64_t g_image;
 
 WorldRef player_ref() {
     nativeInit(kPlayerPedId);
@@ -79,7 +82,8 @@ uint64_t object_view(const WorldRef& who, uint32_t entity) {
     memset(static_cast<void*>(&o), 0, sizeof o), g_sizes[i] = {};
     o.entity = entity, o.self = reinterpret_cast<uint64_t>(&o);
     o.model = look_model_of(who);
-    if (g_kept[i]) *reinterpret_cast<uint64_t*>(o.unknown) = reinterpret_cast<uint64_t>(g_no_methods);
+    if (g_image) *reinterpret_cast<uint64_t*>(o.unknown) = g_image + kPcPedVtable;
+    else if (g_kept[i]) *reinterpret_cast<uint64_t*>(o.unknown) = reinterpret_cast<uint64_t>(g_no_methods);
     g_refs[i] = who, g_lives[i] = kLives;
     show_place(i);
     return reinterpret_cast<uint64_t>(&o);
@@ -122,7 +126,6 @@ uint64_t look_file_of(const PieceKey* key) { return key ? look_file(*key) : 0; }
 
 struct Later { const void* context; uint64_t run, copy, drop; };
 struct WearContext { uint32_t ped, outfit; uint8_t how, pad[3]; uint32_t none[2]; };
-uint64_t g_image;
 uint32_t put_on(uint64_t object, const PieceKey* key, uint8_t how, uint64_t mark, const Later* done, const Later* failed) {
     if (!ref_of(object) || !key) return 0;
     if ((done && done->run) || (failed && failed->run)) {
@@ -334,6 +337,10 @@ void pc_world_install(uint64_t image) {
     memset(g_weather, 0, sizeof g_weather);
     if (const uint8_t* const game = world_weather()) memcpy(g_weather, game, sizeof g_weather);
     memcpy(reinterpret_cast<void*>(image + kPcWeather), g_weather, sizeof g_weather);
+    memset(reinterpret_cast<void*>(image + kPcPedVtable), 0, kPcPedVtableSize);
+    const uint64_t skel_fn = image + kPcSkeletonOf;
+    memcpy(reinterpret_cast<void*>(image + kPcPedVtable + 0xA8), &skel_fn, sizeof skel_fn);
+    pc_known(kPcPedVtable, kPcPedVtableSize);
 }
 uint64_t pc_world_ped_pool() {
     for (int i = 0; i < kObjects; i++) g_lives[i] = kLives;
@@ -342,6 +349,9 @@ uint64_t pc_world_ped_pool() {
 uint64_t pc_world_ped(const uint64_t* who) {
     const WorldRef ref = {who[0], who[1]};
     return look_ped(ref) || same(ref, player_ref()) ? object_view(ref, world_entity(ref)) : 0;
+}
+uint64_t pc_world_entity(const WorldRef& who) {
+    return who.a ? object_view(who, world_entity(who)) : 0;
 }
 uint64_t pc_world_keep(const WorldRef& who) {
     const uint64_t object = look_ped(who) ? object_view(who, world_entity(who)) : 0;
@@ -352,6 +362,11 @@ uint64_t pc_world_keep(const WorldRef& who) {
 bool pc_world_who(uint64_t object, WorldRef* who) {
     const WorldRef* const r = ref_of(object);
     return r && (*who = *r, true);
+}
+bool pc_world_index(uint32_t index, WorldRef* who) {
+    if (index >= kObjects || !g_objects[index].entity || !who) return false;
+    *who = g_refs[index];
+    return true;
 }
 uint64_t pc_world_player(uint32_t* number) {
     Object& me = g_objects[0];

@@ -1,6 +1,7 @@
 #include "gone.h"
 #include "host_api.h"
 #include "pc_camera.h"
+#include "pc_code.h"
 #include "pc_map.h"
 #include "pc_text.h"
 #include "pc_tick.h"
@@ -118,6 +119,30 @@ int add_vehicle_part(WorldRef vehicle, uint32_t part) { return world_vehicle_add
 int remove_vehicle_part(WorldRef vehicle, uint32_t part) { return world_vehicle_remove(world_vehicle(vehicle), part); }
 int part_fits(WorldRef vehicle, uint32_t part) { return world_vehicle_takes(world_vehicle(vehicle), part) ? 1 : -1; }
 
+constexpr int kHooks = 8;
+struct Hook { uint64_t rva; int id; };
+Hook g_hooks[kHooks];
+int g_next_hook;
+int hook_install(void*, void* target, void* detour, void** original, const void* expected, int expected_size) {
+    const uint64_t at = reinterpret_cast<uint64_t>(target);
+    if (!target || !detour || !pc_holds(at) || expected_size < 0 || (expected_size > 0 && !expected)) return 0;
+    Hook* slot = nullptr;
+    for (Hook& h : g_hooks)
+        if (!h.id) { slot = &h; break; }
+    if (!slot) return 0;
+    const uint64_t rva = at - pc_base();
+    uint64_t orig = 0;
+    if (pc_hook(rva, reinterpret_cast<uint64_t>(detour), &orig, static_cast<const uint8_t*>(expected), static_cast<uint32_t>(expected_size)) != PcHook::Ok) return 0;
+    if (original) *original = reinterpret_cast<void*>(orig);
+    return *slot = {rva, ++g_next_hook}, slot->id;
+}
+int hook_remove(int id) {
+    if (id <= 0) return 0;
+    for (Hook& h : g_hooks)
+        if (h.id == id) return pc_unhook(h.rva) ? (h = {}, 1) : 0;
+    return 0;
+}
+
 const Row kRows[] = {
     VP_ROW_AS("scriptRegister", script_register), VP_ROW_AS("scriptRegisterAdditionalThread", script_register),
     VP_ROW_AS("scriptUnregister", script_unregister), VP_ROW_MS("scriptWait", script_wait), VP_ROW_AS("nativeInit", text_init),
@@ -132,6 +157,7 @@ const Row kRows[] = {
     VP_ROW_AS("nativeWatch", native_watch), VP_ROW_AS("getVehicleParts", vehicle_parts), VP_ROW_AS("addVehiclePart", add_vehicle_part),
     VP_ROW_AS("removeVehiclePart", remove_vehicle_part), VP_ROW_AS("vehicleModFits", part_fits), VP_ROW_AS("holdGameSaves", saves_hold),
     VP_ROW_AS("dropHeldSaves", saves_drop), VP_ROW_AS("cameraViewMode", pc_camera_mode), VP_ROW_AS("cameraViewModeSet", pc_camera_mode_set),
+    VP_ROW_AS("hookInstall", hook_install), VP_ROW_AS("hookRemove", hook_remove),
 };
 const Family kBaseFamily = {table_of(kRows), nullptr, nullptr};
 const Family* const kFamilies[] = {&kBaseFamily, &kInputFamily, &kAboutFamily, &kMenuFamily, &kDrawFamily, &kWorldFamily, &kItemsFamily,
