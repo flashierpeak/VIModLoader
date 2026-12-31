@@ -260,6 +260,14 @@ Tested on a real console with the original files. **No mod is included**: get ea
 
 **Any other mod** may work, work in part, or crash the game. Nothing in the loader is written for one particular mod, so what we fix for one helps the rest. If you try one, [tell us how it went](#your-feedback-matters).
 
+## Language packs
+
+A language pack translates the game's own texts (menus, missions, phone, subtitles) on every game version VIModLoader supports. Put one `.vilang` file in `/data/GTAVI-MODS` next to your mods and start the game as usual. The log says `language pack: N texts` and then `language pack: on`. Labels that mods set themselves still win over the pack.
+
+The file is plain data: a header (`VILP`, version 1, count, text size), the sorted label hashes, offsets into the texts, and the texts in UTF-8. Texts are read from the console's disk when the game first asks for them, so a large pack costs little memory. [`tools/vilang.py`](tools/vilang.py) builds one from a folder of `.json` tables (`{"label or 0xHASH": "text"}`).
+
+The first pack is the Czech translation from [DANOdre/cestiny](https://github.com/DANOdre/cestiny).
+
 ## Buttons
 
 How to open each supported mod with the PS5 controller, once you are in the game and in control of your character. These are the mods' default buttons: if you changed them in a mod's settings, yours apply.

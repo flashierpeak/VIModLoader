@@ -125,9 +125,9 @@ void look_inside(Unit* u) {
 
 void judge(Unit* u, const std::vector<Running>& running, const std::vector<convert::File>& models) {
     Why lost = nullptr;
-    bool any_code = false;
+    bool any_code = false, any_language = false;
     const std::vector<Leaf> leaves = leaves_of(*u, &lost);
-    for (const Leaf& l : leaves) u->size += l.size, any_code |= !l.folder && rules_is_code(l.name.c_str());
+    for (const Leaf& l : leaves) u->size += l.size, any_code |= !l.folder && rules_is_code(l.name.c_str()), any_language |= !l.folder && rules_ends(l.name.c_str(), ".vilang");
     if (lost) u->why = lost;
     if (lost) return;
     if (u->kind == Kind::Archive) { look_inside(u); return; }
@@ -141,7 +141,8 @@ void judge(Unit* u, const std::vector<Running>& running, const std::vector<conve
     if (u->key == kLooseKey) u->kind = Kind::Models, u->name.clear();
     look_at_models(u, models);
     u->version = version_of(*u, leaves);
-    if (u->kind == Kind::Other && !u->why) u->why = any_code ? "inside" : "nothing";
+    // A language pack (.vilang) is read by the game layer itself: it is in, not "nothing".
+    if (u->kind == Kind::Other && !u->why && !any_language) u->why = any_code ? "inside" : "nothing";
 }
 
 bool by_name(const Unit& a, const Unit& b) { return lower(a.name) != lower(b.name) ? lower(a.name) < lower(b.name) : a.key < b.key; }

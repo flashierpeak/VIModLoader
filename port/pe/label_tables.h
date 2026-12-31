@@ -12,6 +12,8 @@ Texts texts_state();
 bool text_put(uint32_t hash, const void* entry);
 bool text_drop(uint32_t hash);
 bool texts_changed();
+// The hash the game keeps a text under when it asks for a variant of it; the same hash when there is none.
+uint32_t text_real(uint32_t hash);
 
 }
 }

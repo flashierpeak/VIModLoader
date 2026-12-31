@@ -5,6 +5,7 @@
 
 #include "../../host/core/watch.h"
 #include "label_tables.h"
+#include "langpack.h"
 
 namespace vp {
 namespace pe {
@@ -45,12 +46,18 @@ const Entry* on_lookup(uint64_t* table, uint32_t hash, uint8_t exact, uint64_t* 
     constexpr uint64_t kEmpty = 0xFFFFFFFF00000000ull;
     const Lookup original = reinterpret_cast<Lookup>(watch_original(g_lookup));
     const Label* const l = hash ? find(hash, false) : nullptr;
-    if (!l || !__atomic_load_n(&l->on, __ATOMIC_ACQUIRE)) return original(table, hash, exact, found);
+    const Entry* ours = l && __atomic_load_n(&l->on, __ATOMIC_ACQUIRE) ? &l->entry : nullptr;
+    // Then the language pack: by the hash asked for, else by the one the game keeps it under (text variants).
+    if (!ours && hash && langpack_on()) {
+        ours = static_cast<const Entry*>(langpack_entry(hash));
+        if (const uint32_t real = ours ? hash : text_real(hash); !ours && real != hash) ours = static_cast<const Entry*>(langpack_entry(real));
+    }
+    if (!ours) return original(table, hash, exact, found);
     uint64_t any = kEmpty;
     original(&any, 0, 0, found);
     if (table) *table = any;
     if (found) *found = any;
-    return &l->entry;
+    return ours;
 }
 
 constexpr int kPatience = 600;
@@ -67,6 +74,7 @@ void labels_install(uint64_t lookup, uint64_t store, uint64_t take, uint64_t lea
     g_methods[kGet] = reinterpret_cast<uint64_t>(&get_text);
     g_lookup = lookup, g_log = log;
     texts_install({store, take, leave}, log);
+    langpack_install(g_methods, log);
 }
 Labels labels_ready() {
     const Texts texts = texts_state();
@@ -98,6 +106,18 @@ bool label_clear(uint32_t hash) {
     return true;
 }
 void labels_frame() {
+    // The pack needs every text the game asks for, so the lookup is hooked even when the game's tables are there.
+    static bool hooked;
+    static uint32_t tries;
+    // The mods' files may not be readable yet at install time: look for the pack again now and then.
+    if (!langpack_on() && g_lookup && tries < 64 && ++tries % 8 == 0) langpack_install(g_methods, g_log);
+    if (tries == 64 && !langpack_on()) langpack_not_found(), tries++;
+    if (!hooked && g_lookup && langpack_on()) {
+        const WatchState now = watch_function(g_lookup, reinterpret_cast<uint64_t>(&on_lookup));
+        hooked = now == kWatchOn;
+        if ((hooked || now == kWatchFailed) && g_log) g_log(hooked ? "language pack: on" : "language pack: the game's text lookup could not be hooked");
+        if (now == kWatchFailed) hooked = true;
+    }
     if (texts_state() != Texts::Empty) g_empty = 0;
     else if (g_empty < kPatience) {
         if (++g_empty == kPatience && g_log) g_log(g_lookup ? "textos del juego: no aparecen, se engancha la funcion que los busca" : "textos del juego: no aparecen, las apps de los mods salen sin nombre");

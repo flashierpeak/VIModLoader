@@ -2,6 +2,7 @@
 #include "../../host/ui/decor.h"
 #include "../../host/ui/pad.h"
 #include "labels.h"
+#include "langpack.h"
 #include "thread.h"
 #include "vicehook.h"
 #include "vicehook_hud.h"
@@ -281,6 +282,12 @@ void every_frame() {
     labels_frame();
     const uint32_t now = host_ms(), pad = host_pad(), fresh = pad & ~g_was;
     g_was = pad;
+    // The language pack's state for 20 s once the game shows: testers often find no log.
+    static uint32_t pack_since;
+    if (*langpack_status() && ::gameInView()) {
+        if (!pack_since) pack_since = now | 1;
+        if (now - pack_since < 20000) host_text(langpack_status(), 0.02f, 0.02f, 0.022f, kWhite, 0);
+    }
     float left = 0.04f, low = 0.93f;
     const bool seen = ::gameInView();
     const Message* top = nullptr;

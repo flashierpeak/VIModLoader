@@ -253,6 +253,10 @@ bool text_drop(uint32_t hash) {
     return drop(hash), true;
 }
 
+uint32_t text_real(uint32_t hash) {
+    return g_refused || !g_store.at ? hash : real_hash(hash);
+}
+
 bool texts_changed() {
     if (g_refused || !g_store.at) return false;
     const Hold hold;
