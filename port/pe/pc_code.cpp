@@ -182,6 +182,7 @@ constexpr Entry kEntries[] = {
     {kPcClosestPed, 10, 23, PcCall::None, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x5F, 0x5E, 0x41, 0x5C, 0x41, 0x5D, 0x41, 0x5E, 0x41, 0x5F, 0x31, 0xC0, 0xC3}},
     {0x4D9C130, 12, 12, PcCall::None, {0xE9, 0x1B, 0, 0, 0, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC}},
     {0x4D9C150, 0, 0, PcCall::Free, {}},
+    {kPcEntityFromId, 16, 35, PcCall::None, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0, 0, 0, 0x48, 0x85, 0xC0, 0x74, 0x09, 0x48, 0x8B, 0xC0, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x48, 0x83, 0xC4, 0x28, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0x31, 0xC0, 0xC3}},
     {kPcEvalPose, 12, kPcEvalEntry, PcCall::EvalPose, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x5B, 0x5D, 0x5F, 0x5E, 0x41, 0x5C, 0x41, 0x5D, 0x41, 0x5E, 0x41, 0x5F}},
     {kPcParentOf, 10, 10, PcCall::ParentOf, {0x4C, 0x8B, 0x41, 0x18, 0x8B, 0x81, 0xD0, 0x01, 0, 0}},
     {kPcSkeletonOf, 10, 21, PcCall::SkeletonOf, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8, 0x43, 0, 0, 0, 0x48, 0x89, 0xF1, 0x48, 0x83, 0xC4, 0x20, 0x5E}},
@@ -198,7 +199,7 @@ constexpr Entry kEntries[] = {
 constexpr uint32_t end_of(const Entry& e) { return e.rva + e.size + (e.call == PcCall::None ? 0 : kJumpSize); }
 
 struct Fact { uint32_t rva, size; };
-constexpr Fact kFacts[] = {{kPcActions, 3432}, {kPcCameraFunctions, 48}, {kPcProperties, 16}, {kPcAtmosphere, 8}, {kPcStoryFlag, 8}, {kPcConditions, 16}, {kPcMissionFlag, 1}, {kPcRelationship, 8}, {kNoTransactionAt, 4}, {kPcWeather, kWeatherSize}, {kPlayerAt, 8}, {kPcPedGrid, 8}, {kPcItemCatalog, 16}, {kNewIdAt, 16}, {kPedPoolAt, 8}, {kCurrencyTableAt, 8}, {kPcScriptHeap, 8}, {kPcScriptHeapSize, 8}};
+constexpr Fact kFacts[] = {{kPcActions, 3432}, {kPcCameraFunctions, 48}, {kPcProperties, 16}, {kPcAtmosphere, 8}, {kPcStoryFlag, 8}, {kPcConditions, 16}, {kPcMissionFlag, 1}, {kPcRelationship, 8}, {kNoTransactionAt, 4}, {kPcWeather, kWeatherSize}, {kPlayerAt, 8}, {kPcPedGrid, 8}, {kPcItemCatalog, 16}, {kNewIdAt, 16}, {kPedPoolAt, 8}, {kCurrencyTableAt, 8}, {kPcScriptHeap, 8}, {kPcScriptHeapSize, 8}, {kPcPedVtable, kPcPedVtableSize}};
 
 constexpr bool apart() {
     for (size_t i = 1; i < sizeof kEntries / sizeof kEntries[0]; i++)
@@ -271,7 +272,7 @@ constexpr bool data_apart() {
 static_assert(data_apart(), "hay datos en un trozo con codigo");
 
 struct Hooked { uint32_t rva; uint64_t was; };
-constexpr int kMostHooks = 4;
+constexpr int kMostHooks = 8;
 Hooked g_hooked[kMostHooks];
 constexpr bool can_hook(PcCall c) { return c == PcCall::MenuLayout || c == PcCall::MenuEvent || c == PcCall::MenuButtons || c == PcCall::EvalPose; }
 const Entry* entry_at(uint64_t rva) {

@@ -15,10 +15,14 @@ constexpr uint32_t kPcScriptListType = 0xABC4750;
 constexpr uint32_t kPcWeather = 0xAB46140;
 constexpr uint32_t kPcPersonNode = 0x7F0;
 constexpr uint32_t kPcOutfitBuilt = 0x384FD20;
+constexpr uint32_t kPcEntityFromId = 0x04D9FA40;
+constexpr uint32_t kPcPedVtable = 0x0AF00000, kPcPedVtableSize = 0x100;
 
 void pc_world_install(uint64_t image);
 uint64_t pc_world_ped(const uint64_t* who);
+uint64_t pc_world_entity(const WorldRef& who);
 bool pc_world_who(uint64_t object, WorldRef* who);
+bool pc_world_index(uint32_t index, WorldRef* who);
 uint64_t pc_world_keep(const WorldRef& who);
 uint64_t pc_world_player(uint32_t* number);
 uint64_t pc_world_ped_pool();

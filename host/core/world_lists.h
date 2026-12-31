@@ -17,8 +17,12 @@ struct ListGame {
 };
 void lists_install(const ListGame& game);
 
+constexpr uint32_t kNoPoolNumber = 0x1FFFFu;
+
 bool list_size(Kind kind, int* used, int* room);
 int list_all(Kind kind, WorldRef* out, int room);
+bool list_name_of(uint64_t object, WorldRef* out);
+uint32_t list_pool_number(Kind kind, uint64_t object);
 
 const char* game_label(uint32_t label);
 
