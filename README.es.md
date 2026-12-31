@@ -180,6 +180,8 @@ Con ponerlo una vez basta, aunque uses varios de esos mods.
 | todo lo de su zip (`asi/`, `scripts/`, `vicemod.json`) | `GTAmari/` |
 | `ViceLua.asi`, de ViceHook | `GTAmari/mods/ViceLua.asi` |
 
+También hay [una versión hecha para PS5](https://github.com/rigid94/GTAmari/releases), de rigid94, en la que el agua os lleva a ti y a la bola. Tiene sus propios pasos; usa una o la otra.
+
 #### VICEHUSTLING
 
 *Probado: 1.7.1. Necesita [VISE](#vise).* Descárgalo de [su página](https://github.com/Sylvester404/VICEHUSTLING/releases):
