@@ -7,11 +7,7 @@
 #include "../../host/core/look.h"
 #include "../../host/core/shelf.h"
 #include "abi.h"
-
-extern "C" {
-void nativeInit(uint64_t id);
-uint64_t* nativeCall();
-}
+#include "pc_call.h"
 
 namespace vp {
 namespace pe {
@@ -54,6 +50,28 @@ void show_place(int i) {
     memcpy(&o.drawn, reinterpret_cast<const void*>(real + offsetof(Object, drawn)), offsetof(Object, gap1) - offsetof(Object, drawn));
     g_sizes[i] = {o.place[kSizeA], o.place[kSizeB]};
 }
+// The game stops drawing a thing at a distance that fits its own size. One that a mod draws bigger is seen from as many times as far.
+constexpr uint64_t kSeenFrom = 0xD56B797C20DBF2F3ull, kSeeFrom = 0x58378840A04BF80Full;
+constexpr int kBigger = 8, kFarthest = 1000, kStep = 8;
+struct Bigger { WorldRef who; int own, now; };
+Bigger g_bigger[kBigger];
+int g_next_bigger;
+void see_by_size(const WorldRef& who, float more) {
+    Bigger* b = nullptr;
+    for (Bigger& k : g_bigger)
+        if (k.own && same(k.who, who)) b = &k;
+    if (!b) {
+        if (!(more > 0.f)) return;
+        const int own = static_cast<int>(pc_call(kSeenFrom, who.a, who.b).a & 0xFFFF);
+        if (!own) return;
+        b = &g_bigger[g_next_bigger++ % kBigger], *b = {who, own, own};
+    }
+    const float far = more > 0.f ? static_cast<float>(b->own) * (1.f + more) : static_cast<float>(b->own);
+    const int most = b->own > kFarthest ? b->own : kFarthest, want = far < static_cast<float>(most) ? static_cast<int>(far) : most;
+    const int change = want > b->now ? want - b->now : b->now - want;
+    if (change && (want == b->own || want == most || change > b->now / kStep)) pc_call(kSeeFrom, who.a, who.b, want), b->now = want;
+    if (want == b->own) *b = {};
+}
 void hand_size(int i) {
     const Object& o = g_objects[i];
     if (!o.entity || (!memcmp(&o.place[kSizeA], &g_sizes[i].a, 4) && !memcmp(&o.place[kSizeB], &g_sizes[i].b, 4))) return;
@@ -62,6 +80,7 @@ void hand_size(int i) {
     if (!real) return;
     float* const place = reinterpret_cast<float*>(real + offsetof(Object, place));
     place[kSizeA] = o.place[kSizeA], place[kSizeB] = o.place[kSizeB];
+    if (i) see_by_size(g_refs[i], o.place[kSizeA]);
 }
 uint64_t object_view(const WorldRef& who, uint32_t entity) {
     if (entity == kNobody) return 0;
