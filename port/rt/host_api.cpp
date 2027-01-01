@@ -111,11 +111,13 @@ bool (*g_menu_is_open)();
 void host_set_menu(bool (*is_open)()) { g_menu_is_open = is_open, keys_set_muted(&host_menu_open); }
 bool host_menu_open() { return g_own_page || (g_menu_is_open && g_menu_is_open()); }
 int host_key(uint32_t vk) { return keys_state(vk); }
+int host_panel_key(uint32_t vk, bool spend) { return keys_panel_state(vk, spend); }
 bool host_key_held(uint32_t vk) { return keys_held(vk); }
 int host_key_text(uint32_t vk, char* out, int cap) { return typing_text(vk, out, cap); }
 void host_key_claim(uint32_t vk) { keys_claim(vk); }
 void host_pad_read() { keyask_pad_read(); }
 void host_set_mouse(bool (*wanted)(), void (*moved)(const HostMouse&)) { keys_set_mouse(wanted, moved); }
+void host_set_panel(bool (*open)()) { keys_set_panel(open); }
 void host_set_window(bool (*in_front)()) { controls_set_window(in_front); }
 const char* host_button_names(const char* s, char* out, size_t room, bool symbols) { return pckeys_text(s, out, room, symbols); }
 const char* host_key_name(const char* s, char* out, size_t room, bool symbols) { return pckeys_key(s, out, room, symbols); }

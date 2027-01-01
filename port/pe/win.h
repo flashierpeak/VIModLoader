@@ -91,6 +91,7 @@ const Table* absent_table();
 const Table* env_table();
 const Table* outside_table();
 const Table* once_table();
+const Table* hook_table();
 const Table* uikit_table();
 const Table* crt_table();
 const Table* misc_table();

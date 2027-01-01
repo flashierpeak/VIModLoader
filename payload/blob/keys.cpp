@@ -130,6 +130,65 @@ void mouse_frame(bool on) {
     if (leaves) touchmouse_forget();
 }
 
+// Mod panels made for a mouse that also listen to the arrow keys: while one has the
+// mouse, the D-pad is those keys, Cross is Enter and Circle is Backspace.
+struct PanelKey { uint32_t bit, vk; };
+constexpr PanelKey kPanelKeys[] = {{kPadUp, 0x26}, {kPadDown, 0x28}, {kPadLeft, 0x25}, {kPadRight, 0x27}, {kPadCross, 0x0D}, {kPadCircle, 0x08}};
+constexpr int kPanelKeyCount = 6, kPanelAsked = 5;  // Backspace need not be listened to
+constexpr uint32_t kPanelPads = kPadArrows | kPadCross | kPadCircle;
+constexpr uint32_t kAskedMs = 300, kRepeatAfterMs = 400, kRepeatMs = 150, kRepeatUpMs = 50;
+bool (*g_panel_open)();
+uint32_t g_asked_at[kPanelKeyCount], g_since[kPanelKeyCount];
+uint8_t g_asked, g_panel_down, g_panel_pressed;
+uint32_t g_panel_wait;
+bool g_panel_on;
+
+int panel_key(uint32_t vk) {
+    for (int i = 0; i < kPanelKeyCount; i++)
+        if (kPanelKeys[i].vk == vk) return i;
+    return -1;
+}
+void panel_asked(int i) {
+    if (i >= 0) g_asked = static_cast<uint8_t>(g_asked | 1u << i), g_asked_at[i] = tick_ms();
+}
+bool panel_listens() {
+    for (int i = 0; i < kPanelAsked; i++)
+        if (!(g_asked >> i & 1) || tick_ms() - g_asked_at[i] > kAskedMs) return false;
+    return true;
+}
+void panel_set(uint8_t down) {
+    const uint8_t changed = down ^ g_panel_down;
+    g_panel_down = down;
+    g_panel_pressed |= changed & down;
+    for (int i = 0; i < kPanelKeyCount; i++)
+        if (changed >> i & 1) tell_typed(kPanelKeys[i].vk, !(down >> i & 1));
+}
+void panel_frame(bool muted) {
+    if (muted || !g_panel_open || !(g_panel_on || panel_listens()) || !g_panel_open()) {
+        panel_set(0);
+        g_panel_on = false, g_panel_pressed = 0;
+        return;
+    }
+    const uint32_t pad = pad_raw() | padgate_hidden(), held = pad & kPanelPads, now = tick_ms();
+    if (!g_panel_on) {
+        g_panel_on = true, g_panel_wait = held;
+        static bool told;
+        if (!told) told = true, logLine("[teclas] D-pad: a mod panel is open, it moves the selection (Cross picks, Circle goes back)");
+    }
+    g_panel_wait &= held;
+    if (pad & kPadPanel) g_panel_wait |= held;  // touchpad button + button is a key of its own
+    else padgate_hide(kPanelPads), pad_take(kPanelPads);
+    uint8_t down = 0;
+    for (int i = 0; i < kPanelKeyCount; i++) {
+        const uint32_t bit = kPanelKeys[i].bit;
+        if (!(held & ~g_panel_wait & bit)) { g_since[i] = now; continue; }
+        const uint32_t age = now - g_since[i];
+        const bool gap = (bit & kPadArrows) && age >= kRepeatAfterMs && (age - kRepeatAfterMs) % kRepeatMs < kRepeatUpMs;
+        if (!gap) down = static_cast<uint8_t>(down | 1u << i);
+    }
+    panel_set(down);
+}
+
 bool g_writing;
 void write_frame(uint32_t fresh, bool menu) {
     const bool panel = g_panel_long && !g_panel_was;
@@ -143,6 +202,7 @@ void write_frame(uint32_t fresh, bool menu) {
 }
 
 void keys_set_mouse(bool (*wanted)(), void (*moved)(const HostMouse&)) { g_mouse_wanted = wanted, g_mouse_moved = moved; }
+void keys_set_panel(bool (*open)()) { g_panel_open = open; }
 void keys_set_touch(const volatile uint8_t* touch) { g_touch = touch; }
 void keys_set_routes(const KeyRoutes* routes) { g_routes = routes; }
 int keys_telling() { return g_telling; }
@@ -157,21 +217,32 @@ bool keys_mod_has_pad() { return g_blocked && tick_ms() - g_blocked_at < kBlocke
 
 void keys_claim(uint32_t vk) { g_polled = true, keyask_claimed(vk); }
 bool keys_held(uint32_t vk) {
-    if (typing_down(vk)) return true;
+    const int panel = panel_key(vk);
+    panel_asked(panel);
+    if (typing_down(vk) || (panel >= 0 && g_panel_down >> panel & 1)) return true;
     keyask_asked(vk);
     const int i = pckey_index(vk);
     if (i < 0) return false;
     g_polled = true;
     return g_down >> i & 1;
 }
+int keys_panel_state(uint32_t vk, bool spend) {
+    const int panel = panel_key(vk);
+    panel_asked(panel);
+    if (panel < 0) return 0;
+    const int state = (g_panel_down >> panel & 1 ? 0x8000 : 0) | (g_panel_pressed >> panel & 1);
+    if (spend) g_panel_pressed = static_cast<uint8_t>(g_panel_pressed & ~(1u << panel));
+    return state;
+}
 int keys_state(uint32_t vk) {
-    if (typing_down(vk)) return 0x8001;
+    if (typing_down(vk)) return panel_asked(panel_key(vk)), 0x8001;
+    const int arrow = keys_panel_state(vk, true);
     keyask_asked(vk);
     const int i = pckey_index(vk);
-    if (i < 0) return 0;
+    if (i < 0) return arrow;
     g_polled = true;
     uint16_t& pressed = g_pressed[pckey(i).vk == vk ? 0 : 1];
-    const int state = (g_down >> i & 1 ? 0x8000 : 0) | (pressed >> i & 1);
+    const int state = arrow | (g_down >> i & 1 ? 0x8000 : 0) | (pressed >> i & 1);
     pressed = static_cast<uint16_t>(pressed & ~(1u << i));
     return state;
 }
@@ -185,6 +256,7 @@ void keys_frame() {
     pc_keys(muted, mouse && touchmouse_awake());
     if (g_routes) g_routes->frame(tick_ms());
     if (g_mouse_wanted) mouse_frame(mouse);
+    panel_frame(muted);
     const uint32_t now = pad_physical(), fresh = now & ~g_before;
     g_before = now;
     controls_frame(muted ? 0 : now);

@@ -433,7 +433,7 @@ void* find_row(const Table& t, const char* name) {
 
 template <typename Fn>
 void* each_windows(Fn fn) {
-    static const Table* const kTables[] = {once_table(), fiber_table(), sync_table(), pool_table(), file_table(), async_table(), module_table(), kernel_table(), env_table(), message_table(), console_table(),
+    static const Table* const kTables[] = {once_table(), hook_table(), fiber_table(), sync_table(), pool_table(), file_table(), async_table(), module_table(), kernel_table(), env_table(), message_table(), console_table(),
                                            except_table(), vectored_table(), crt_table(), crt_text_table(), crt_math_table(), crt_bytes_table(), crt_complex_table(), conio_table(), stream_table(), vcruntime_table(), msvcrt_table(),
                                            misc_table(), text_table(), window_table(), input_table(), gdi_table(), gdiplus_table(), gdiplus_text_table(), gdi_text_table(),
                                            path_table(), shell_table(), stdio_table(), locale_table(), ini_table(), resource_table(), map_table(), hash_table(), sound_table(), xaudio_table(), outside_table(),

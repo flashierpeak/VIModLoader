@@ -8,6 +8,7 @@
 #include "win_crt.h"
 #include "win_cursor.h"
 #include "win_gdi.h"
+#include "win_hook.h"
 
 namespace vp {
 namespace pe {
@@ -156,6 +157,7 @@ int DestroyWindow(void* h) {
     w->surface = -1, w->visible = false;
     if (g_front == w) g_front = &g_game;
     if (g_capture == w) g_capture = nullptr;
+    timers_lose_window(w);
     if (w->proc) w->proc(w, kDestroy, 0, 0);
     for (Prop& p : g_props)
         if (p.window == w) p = {};
@@ -405,12 +407,16 @@ int PeekMessageW(Message* out, void* h, uint32_t least, uint32_t most, uint32_t 
         if (flags & 1) q.used = false, g_message_time = q.m.time;
         return 1;
     }
-    return 0;
+    TimerMessage t;
+    if (!timer_take(h, least, most, flags & 1, &t)) return 0;
+    *out = {t.window, kTimerMessage, 0, t.id, t.proc, clock_ms(), g_cursor[0], g_cursor[1], 0};
+    if (flags & 1) g_message_time = out->time;
+    return 1;
 }
 bool mail(void*) {
     for (const Queued& q : g_queue)
         if (q.used && q.thread == thread_now()->id) return true;
-    return false;
+    return timer_waiting();
 }
 int GetMessageW(Message* out, void* h, uint32_t least, uint32_t most) {
     while (!PeekMessageW(out, h, least, most, 1))
@@ -419,6 +425,7 @@ int GetMessageW(Message* out, void* h, uint32_t least, uint32_t most) {
 }
 int TranslateMessage(const Message*) { return 0; }
 int64_t DispatchMessageW(const Message* m) {
+    if (m->what == kTimerMessage && timer_call(m->window, m->w, m->l)) return 0;
     if (!m->window) return 0;
     if (m->what == kMouseMove) SendMessageW(m->window, kSetCursor, reinterpret_cast<uint64_t>(m->window), 1 | kMouseMove << 16);
     return SendMessageW(m->window, m->what, m->w, m->l);
@@ -488,12 +495,13 @@ uint32_t GetDpiForWindow(void*) { return 96; }
 uint32_t GetDpiForSystem() { return 96; }
 
 bool on_screen(const Window& w) { return w.used && w.visible && w.surface >= 0 && w.opacity > 0; }
-bool mouse_wanted() {
+bool window_wants_mouse() {
     if (!window_has_focus()) return false;
     for (const Window& w : g_windows)
         if (on_screen(w)) return true;
     return false;
 }
+bool mouse_wanted() { return window_wants_mouse() || hook_wants_mouse(); }
 Window* window_at(int x, int y) {
     const auto holds = [x, y](const Window& w) { return x >= w.x && y >= w.y && x < w.x + w.w && y < w.y + w.h; };
     if (g_front != &g_game && g_front->visible && holds(*g_front)) return g_front;
@@ -526,7 +534,7 @@ void draw_pointer(int dw, int dh) {
     if (g_pointer[g_current] >= 0) host_surface_raise(g_pointer[g_current]);
 }
 
-void mouse_moved(const HostMouse& m) {
+void mouse_reaches_windows(const HostMouse& m) {
     const uint32_t buttons = (m.left ? 1u : 0) | (m.right ? 2u : 0), held = buttons | (m.shift ? 4u : 0);
     g_shift = m.shift && !m.off;
     if (!m.touched && !buttons && !g_buttons && !g_pointer_on) return;
@@ -566,9 +574,15 @@ void mouse_moved(const HostMouse& m) {
     if (m.off || (m.pad && !m.touched)) g_pointer_on = false;
     draw_pointer(dw, dh);
 }
+void mouse_moved(const HostMouse& m) {
+    int dw, dh;
+    desktop(&dw, &dh);
+    if (dw > 0 && dh > 0) mouse_reaches_windows(hook_mouse(m, g_cursor, static_cast<float>(dw) / 1920.f, !window_wants_mouse()));
+}
+bool panel_open() { return !window_wants_mouse() && hook_takes_mouse(g_cursor); }
 void mouse_register() {
     static bool done;
-    if (!done) done = true, host_set_mouse(&mouse_wanted, &mouse_moved), host_set_window(&window_has_focus);
+    if (!done) done = true, host_set_mouse(&mouse_wanted, &mouse_moved), host_set_panel(&panel_open), host_set_window(&window_has_focus);
 }
 
 void* FindWindowExW(void*, void* after, const wchar_t* cls, const wchar_t* title) {
@@ -635,13 +649,8 @@ int GetMonitorInfoW(void* h, Monitor* out) {
     return memcpy(out, &m, size), 1;
 }
 
-void* SetWindowsHookExW(int, void*, void*, uint32_t) { return set_error(kErrAccess), nullptr; }
-int UnhookWindowsHookEx(void*) { return answer(false, kErrBadHandle); }
-int64_t CallNextHookEx(void*, int, uint64_t, int64_t) { return 0; }
-
 const Row kRows[] = {
     VP_ROW(RegisterClassW), VP_ROW(RegisterClassExW), VP_ROW(UnregisterClassW), VP_ROW(DefWindowProcW), VP_ROW(CreateWindowExW), VP_ROW(DestroyWindow),
-    VP_ROW(SetWindowsHookExW), VP_ROW(UnhookWindowsHookEx), VP_ROW(CallNextHookEx),
     VP_ROW(IsWindow), VP_ROW(IsWindowVisible), VP_ROW(IsIconic), VP_ROW(ShowWindow), VP_ROW(SetWindowPos), VP_ROW(GetClientRect), VP_ROW(GetWindowRect),
     VP_ROW(ClientToScreen), VP_ROW(ScreenToClient), VP_ROW(EnumWindows), VP_ROW(GetClassNameW), VP_ROW(GetWindowThreadProcessId), VP_ROW(GetForegroundWindow),
     VP_ROW(SetForegroundWindow), VP_ROW(GetWindowLongPtrW), VP_ROW(SetWindowLongPtrW), VP_ROW(CallWindowProcW), VP_ROW(GetWindowLongW), VP_ROW(SetWindowLongW), VP_ROW(FindWindowExW), VP_ROW(FindWindowW), VP_ROW(GetAncestor), VP_ROW(IsWindowUnicode), VP_ROW(MapWindowPoints),
@@ -660,6 +669,8 @@ const Table kTable = table_of(kRows);
 }
 
 const Table* window_table() { return &kTable; }
+bool window_exists(void* h) { return find(h) != nullptr; }
+void window_listen_mouse() { mouse_register(); }
 void windows_forget(const Gone& g) {
     const auto its = [&g](Proc p) { return g.holds(reinterpret_cast<const void*>(p)); };
     for (Window& w : g_windows)

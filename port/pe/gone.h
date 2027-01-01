@@ -31,6 +31,8 @@ void shops_forget_mod(const Gone& g);
 void native_watch_forget(const Gone& g);
 void vectored_forget(const Gone& g);
 void windows_forget(const Gone& g);
+void mouse_hooks_lost(const Thread* t);
+void mouse_hooks_forget(const Gone& g);
 void sound_forget(const Gone& g);
 void xaudio_forget(const Gone& g);
 void pc_tick_forget(const Gone& g);

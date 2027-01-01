@@ -160,7 +160,7 @@ int loaded_as(const char* module) {
     return -1;
 }
 void forget_all(const Gone& g) {
-    vicehook_forget(g), hooks_forget(g), input_forget(g), menu_forget(g), vise_menu_forget(g), rows_forget(g), pictures_forget(g), radio_forget(g), shops_forget_mod(g), native_watch_forget(g), vectored_forget(g), windows_forget(g), sound_forget(g), xaudio_forget(g);
+    vicehook_forget(g), hooks_forget(g), input_forget(g), menu_forget(g), vise_menu_forget(g), rows_forget(g), pictures_forget(g), radio_forget(g), shops_forget_mod(g), native_watch_forget(g), vectored_forget(g), windows_forget(g), mouse_hooks_forget(g), sound_forget(g), xaudio_forget(g);
     pool_forget(g), fibers_forget(g), crt_forget(g), async_forget(g), pc_tick_forget(g), pc_code_forget(g), pc_sites_forget(g);
 }
 bool unload(int i, const char* name) {

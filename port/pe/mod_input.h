@@ -12,11 +12,11 @@ inline modkeys::Owner* mod_asking(const void* from) {
 }
 inline int mod_key(const void* from, uint32_t vk) {
     const int own = modkeys::state(mod_asking(from), vk, true);
-    return own >= 0 ? own : host_key(vk);
+    return own >= 0 ? own | host_panel_key(vk, true) : host_key(vk);
 }
 inline bool mod_key_held(const void* from, uint32_t vk) {
     const int own = modkeys::state(mod_asking(from), vk, false);
-    return own >= 0 ? (own & 0x8000) != 0 : host_key_held(vk);
+    return own >= 0 ? ((own | host_panel_key(vk, false)) & 0x8000) != 0 : host_key_held(vk);
 }
 
 }

@@ -163,6 +163,7 @@ void finish(Thread* t) {
     fls_thread_ends(t);
     t->locks++, tell_images(kDetach), t->locks--;
     crt_thread_ends(t);
+    mouse_hooks_lost(t);
     free_tls(t);
     t->done = true;
     if (t->closed) t->used = false;
@@ -322,7 +323,7 @@ bool threads_stop(const Gone& g) {
         Thread* const t = s.thread;
         s = {}, t ? threads++ : scripts++;
         if (!t) continue;
-        pool_lost(t), sync_forget(t), free_tls(t);
+        pool_lost(t), sync_forget(t), mouse_hooks_lost(t), free_tls(t);
         if (g_painter == t) g_painter = nullptr;
         t->locks = 0, t->waits = false, t->done = true;
         if (t->closed) t->used = false;

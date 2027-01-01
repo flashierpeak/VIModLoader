@@ -12,7 +12,9 @@ void keys_note_blocked();
 void keys_claim(uint32_t vk);
 bool keys_held(uint32_t vk);
 int keys_state(uint32_t vk);
+int keys_panel_state(uint32_t vk, bool spend);  // the D-pad as arrow keys alone, for a mod with keys of its own
 void keys_set_mouse(bool (*wanted)(), void (*moved)(const HostMouse&));
+void keys_set_panel(bool (*open)());
 void keys_set_touch(const volatile uint8_t* touch);
 void keys_note_keyboard();
 bool keys_mod_has_keyboard();
