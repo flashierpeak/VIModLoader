@@ -60,7 +60,19 @@ uint32_t D3DCompile(const void*, uint64_t, const char*, const void*, void*, cons
     return none(code), none(errors), static_cast<uint32_t>(kNotImpl);
 }
 
+uint32_t DwmGetWindowAttribute(void*, uint32_t, void* out, uint32_t size) {
+    if (out) memset(out, 0, size);
+    return static_cast<uint32_t>(kNotImpl);
+}
+uint32_t DwmIsCompositionEnabled(int32_t* on) {
+    if (on) *on = 0;
+    return static_cast<uint32_t>(kNotImpl);
+}
+uint32_t dwm_no() { return static_cast<uint32_t>(kNotImpl); }
+
 const Row kRows[] = {
+    VP_ROW(DwmGetWindowAttribute), VP_ROW(DwmIsCompositionEnabled), VP_ROW_AS("DwmSetWindowAttribute", dwm_no), VP_ROW_AS("DwmExtendFrameIntoClientArea", dwm_no),
+    VP_ROW_AS("DwmEnableBlurBehindWindow", dwm_no), VP_ROW_AS("DwmFlush", dwm_no),
     VP_ROW(D3D11CreateDevice), VP_ROW(D3D11CreateDeviceAndSwapChain), VP_ROW_AS("D3D12CreateDevice", make_fourth), VP_ROW_AS("D3D12GetDebugInterface", make_second),
     VP_ROW(D3D12SerializeRootSignature), VP_ROW(D3DCompile), VP_ROW_AS("CreateDXGIFactory", make_second), VP_ROW_AS("CreateDXGIFactory1", make_second),
     VP_ROW_AS("CreateDXGIFactory2", make_third), VP_ROW_AS("DirectInput8Create", make_fourth), VP_ROW_AS("D2D1CreateFactory", make_fourth),

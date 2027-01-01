@@ -40,7 +40,7 @@ struct Room { uint8_t* at; size_t size; } g_rooms[kDlls];
 const Module* g_out[kDlls];
 char g_paths[kDlls][kVfsName + 8];
 const char* const kWindows[] = {"kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdiplus.dll", "winmm.dll", "ucrtbase.dll", "xinput1_4.dll", "bcrypt.dll",
-                                 "advapi32.dll", "shell32.dll", "gdi32.dll", "xaudio2_9.dll", "xaudio2_8.dll"};
+                                 "advapi32.dll", "shell32.dll", "gdi32.dll", "xaudio2_9.dll", "xaudio2_8.dll", "dwmapi.dll"};
 constexpr int kWindowsCount = sizeof kWindows / sizeof kWindows[0];
 uint8_t g_bases[2 + kWindowsCount];
 static_assert(5 + kWindowsCount + kDlls <= kModules, "sitio para todos los modulos");
@@ -96,7 +96,14 @@ const char* start_as(uint32_t mod, const Image& image, const char* name) {
     const char* const problem = start(image, name);
     return guard_state(mod, *problem ? VP_MOD_FAILED : VP_MOD_LOADED, problem), problem;
 }
+// The loader answers as vise-menu itself and shows its pages. VISE's own one only draws
+// through Direct3D, and its drawing thread ends the game here, so it is not started.
+bool stood_in_for(const char* file) { return !strcasecmp(strrchr(file, '/') + 1, "vise-menu.asi"); }
 bool load(const Candidate& c) {
+    if (stood_in_for(c.name)) {
+        vise_module(), note_outcome(c.name, "");
+        return logf("[vise] %s: not started, VIModLoader shows its pages itself (it draws with Direct3D)", c.name), false;
+    }
     const char* const problem = load_it(c);
     note_outcome(c.name, problem);
     return !*problem;

@@ -392,6 +392,26 @@ void LeaveCriticalSection(Critical* c) {
 }
 void DeleteCriticalSection(Critical* c) { critical_init(c); }
 
+// std::mutex of MSVCP140. A mod may make it without calling _Mtx_init: all zero, and its type.
+struct CxxMutex { int32_t type, pad; uint64_t unused, lock, more[6]; uint32_t owner; int32_t count; };
+static_assert(sizeof(CxxMutex) == 0x50 && offsetof(CxxMutex, count) == 0x4c, "as in MSVCP140");
+constexpr int kCxxDone = 0, kCxxBusy = 3, kCxxRecursive = 0x100;
+bool cxx_mine(const CxxMutex* m) { return m->count > 0 && m->owner == thread_now()->id; }
+int _Mtx_lock(CxxMutex* m) {
+    if (!cxx_mine(m)) AcquireSRWLockExclusive(&m->lock), m->owner = thread_now()->id, m->count = 0;
+    return m->count++, kCxxDone;
+}
+int _Mtx_trylock(CxxMutex* m) {
+    thread_polls();
+    if (cxx_mine(m) ? !(m->type & kCxxRecursive) : m->lock != 0) return kCxxBusy;
+    return _Mtx_lock(m);
+}
+int _Mtx_unlock(CxxMutex* m) {
+    if (m->count > 0 && --m->count == 0) m->owner = 0, ReleaseSRWLockExclusive(&m->lock);
+    return kCxxDone;
+}
+void _Mtx_init_in_situ(CxxMutex* m, int type) { *m = {}, m->type = type; }
+void _Mtx_destroy_in_situ(CxxMutex*) {}
 struct Turn { volatile uint64_t* count; uint64_t seen; };
 bool turned(void* user) { return *static_cast<Turn*>(user)->count != static_cast<Turn*>(user)->seen; }
 void WakeAllConditionVariable(uint64_t* v) { ++*v; }
@@ -435,6 +455,7 @@ const Row kRows[] = {
     VP_ROW(AcquireSRWLockExclusive), VP_ROW(ReleaseSRWLockExclusive), VP_ROW(TryAcquireSRWLockExclusive), VP_ROW(TryAcquireSRWLockShared), VP_ROW_AS("InitializeSRWLock", zero_word),
     VP_ROW_AS("InitializeConditionVariable", zero_word), VP_ROW_AS("InitOnceInitialize", zero_word), VP_ROW(InitOnceExecuteOnce), VP_ROW(InitOnceBeginInitialize), VP_ROW(InitOnceComplete), VP_ROW(CreateEventA),
     VP_ROW(AcquireSRWLockShared), VP_ROW(ReleaseSRWLockShared),
+    VP_ROW(_Mtx_lock), VP_ROW(_Mtx_trylock), VP_ROW(_Mtx_unlock), VP_ROW(_Mtx_init_in_situ), VP_ROW(_Mtx_destroy_in_situ),
     VP_ROW(InitializeCriticalSection), VP_ROW(InitializeCriticalSectionAndSpinCount), VP_ROW(InitializeCriticalSectionEx),
     VP_ROW(EnterCriticalSection), VP_ROW(TryEnterCriticalSection), VP_ROW(LeaveCriticalSection), VP_ROW(DeleteCriticalSection),
     VP_ROW(WakeAllConditionVariable), VP_ROW_AS("WakeConditionVariable", WakeAllConditionVariable),
