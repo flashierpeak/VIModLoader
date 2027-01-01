@@ -85,7 +85,7 @@ VfsFile* grow(VfsFile* f, size_t size, size_t room) {
 bool store(VfsFile* f, const void* data, size_t size) {
     const uint32_t before = f->size;
     begin(f);
-    if (size > f->capacity) f->size = 0;
+    f->size = 0;
     if (!grow(f, size, size + size / 2 + 64)) {
         f->size = before, ready(f);
         if (never_written(f)) drop(f);
