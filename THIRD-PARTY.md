@@ -9,6 +9,7 @@ VIModLoader's own code is under the GPL-3.0 ([LICENSE](LICENSE)). It is built wi
 | [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), John Törnblom | linked into the `.elf` | GPL-3.0-or-later |
 | [ViceHook](https://github.com/0x000NULL/vicehook), Ethan Aldrich: its interface and paint table | downloaded by `dependencies.sh`, compiled in | MIT, below |
 | [VISE](https://github.com/letilav0/vise), letilav0: its public plugin headers | downloaded by `dependencies.sh`, compiled in | MIT, below |
+| [VISE](https://github.com/letilav0/vise) 1.2.2: the shape of the table of its menu and what each function answers (adapted) | `port/pe/vise_menu.h`, `vise_menu.cpp` | MIT, below |
 | [VISE](https://github.com/letilav0/vise) 1.2.2: the shape of its game UI table and what each function answers (adapted) | `port/pe/vise_gameui.h`, `vise_notice.cpp`, `vise_pictures.cpp` | MIT, below |
 | [GTAmari](https://github.com/StackOwOFlow/gtamari), StackOwOFlow, and [its PS5 version](https://github.com/rigid94/gtamari), rigid94: how the game keeps its map | `port/pe/pc_map.cpp` (written anew from what they found) | MIT, below |
 | GTA VI NativeDB, from ScriptHook VI: names and ids of the natives (adapted: turned into tables with the PS5 addresses) | `game/*/host_all_natives.h`, `host_pc_natives.h`, `vise_natives.h`, `natives_gen.h` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

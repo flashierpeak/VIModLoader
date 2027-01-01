@@ -18,6 +18,7 @@
 #include "vfs.h"
 #include "vfs_disk.h"
 #include "vise_core.h"
+#include "vise_menu.h"
 #include "win.h"
 
 namespace vp {
@@ -80,8 +81,11 @@ void note_outcome(const char* path, const char* problem) {
 const char* load_it(const Candidate& c);
 bool is_vise(const Image& image) { return image_export(image, "vise_plugin_init"); }
 void vise_module() {
-    static uint8_t base;
-    if (!base) base = 1, module_add({"vise_core.dll", "vise_core.dll", &base, 1, nullptr, vise_core_table(), false});
+    static uint8_t base, menu;
+    if (base) return;
+    base = menu = 1;
+    module_add({"vise_core.dll", "vise_core.dll", &base, 1, nullptr, vise_core_table(), false});
+    module_add({"vise-menu.asi", "plugins\\vise-menu.asi", &menu, 1, nullptr, vise_menu_table(), false});
 }
 const char* start(const Image& image, const char* name);
 bool load(const Candidate& c) {
@@ -148,7 +152,7 @@ int loaded_as(const char* module) {
     return -1;
 }
 void forget_all(const Gone& g) {
-    vicehook_forget(g), input_forget(g), menu_forget(g), native_watch_forget(g), vectored_forget(g), windows_forget(g), sound_forget(g), xaudio_forget(g);
+    vicehook_forget(g), input_forget(g), menu_forget(g), vise_menu_forget(g), native_watch_forget(g), vectored_forget(g), windows_forget(g), sound_forget(g), xaudio_forget(g);
     once_forget(g), pc_tick_forget(g), pc_code_forget(g), pc_sites_forget(g);
 }
 bool unload(int i, const char* name) {

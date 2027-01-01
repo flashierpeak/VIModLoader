@@ -18,6 +18,7 @@ void once_lost(const Thread* t);
 void vicehook_forget(const Gone& g);
 void input_forget(const Gone& g);
 void menu_forget(const Gone& g);
+void vise_menu_forget(const Gone& g);
 void native_watch_forget(const Gone& g);
 void vectored_forget(const Gone& g);
 void windows_forget(const Gone& g);

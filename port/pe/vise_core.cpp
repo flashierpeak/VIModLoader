@@ -8,6 +8,7 @@
 #include "pcimage.h"
 #include "vise_gameui.h"
 #include "vise_log.h"
+#include "vise_menu.h"
 #include "vise_natives.h"
 #include "win.h"
 
@@ -423,6 +424,7 @@ void run() {
     for (;; thread_yield(0), g_frames++) {
         vise_log_frame();
         vise_gameui_frame();
+        vise_menu_frame();
         deliver_queued();
         ticks();
         hud(luau_ui);

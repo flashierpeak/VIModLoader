@@ -11,6 +11,7 @@
 #include "pcimage.h"
 #include "vectored.h"
 #include "vise_core.h"
+#include "vise_menu.h"
 #include "win.h"
 #include "win_crt.h"
 #include "win_gdi.h"
@@ -75,7 +76,7 @@ void note_no_module(const char* name) {
     logf("[pe] el mod busca el modulo %s, que no esta", name);
 }
 bool hidden(const Module& m, const void* caller) {
-    if (m.table != vise_core_table() || !m.table) return false;
+    if (!m.table || (m.table != vise_core_table() && m.table != vise_menu_table())) return false;
     const Module* const who = module_at(caller);
     return who && who->image && !strncasecmp(who->path, "mods\\", 5) && !image_export(*who->image, "vise_plugin_init");
 }
