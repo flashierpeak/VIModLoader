@@ -54,6 +54,8 @@ void show_interiors() {
     put(kPcInteriors, there ? g_image + kPoolAt : uint64_t{0});
 }
 
+void show_routes() { put(kPcRoutes, places_routes()); }
+
 void show_actions() {
     uint32_t count;
     const uint32_t* const list = places_actions(&count);
@@ -71,10 +73,10 @@ void pc_places_install(uint64_t image) {
     put(kPcMissionFlag, g_flag);
     show_actions();
     pc_places_frame();
-    pc_known(kPcMissionFlag, 1), pc_known(kPcProperties, 12), pc_known(kPcInteriors, kPcInteriorsSize);
+    pc_known(kPcMissionFlag, 1), pc_known(kPcProperties, 12), pc_known(kPcInteriors, kPcInteriorsSize), pc_known(kPcRoutes, 8);
 }
 void pc_places_frame() {
-    if (g_image) sync_flag(), show_properties(), show_interiors();
+    if (g_image) sync_flag(), show_properties(), show_interiors(), show_routes();
 }
 
 }

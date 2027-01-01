@@ -40,6 +40,11 @@ bool places_interiors(PlacePool* out) {
     return true;
 }
 
+uint64_t places_routes() {
+    const uint64_t routes = g_game.routes ? at<uint64_t>(g_game.routes) : 0;
+    return pointer(routes) ? routes : 0;
+}
+
 const uint32_t* places_actions(uint32_t* count) {
     *count = g_game.actions ? g_game.action_count : 0;
     return *count ? reinterpret_cast<const uint32_t*>(g_game.actions) : nullptr;

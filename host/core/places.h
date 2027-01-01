@@ -9,6 +9,7 @@ struct PlacesGame {
     uint64_t interiors;
     uint64_t actions;
     uint32_t action_count;
+    uint64_t routes;
 };
 void places_install(const PlacesGame& game);
 
@@ -22,5 +23,7 @@ struct PlacePool { uint64_t items; uint32_t size, capacity; uint64_t states; uin
 bool places_interiors(PlacePool* out);
 
 const uint32_t* places_actions(uint32_t* count);
+
+uint64_t places_routes();
 
 }

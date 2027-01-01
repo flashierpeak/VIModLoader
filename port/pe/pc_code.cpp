@@ -198,7 +198,7 @@ constexpr Entry kEntries[] = {
 constexpr uint32_t end_of(const Entry& e) { return e.rva + e.size + (e.call == PcCall::None ? 0 : kJumpSize); }
 
 struct Fact { uint32_t rva, size; };
-constexpr Fact kFacts[] = {{kPcActions, 3432}, {kPcCameraFunctions, 48}, {kPcProperties, 16}, {kPcAtmosphere, 8}, {kPcStoryFlag, 8}, {kPcConditions, 16}, {kPcMissionFlag, 1}, {kPcRelationship, 8}, {kNoTransactionAt, 4}, {kPcWeather, kWeatherSize}, {kPlayerAt, 8}, {kPcPedGrid, 8}, {kPcItemCatalog, 16}, {kNewIdAt, 16}, {kPedPoolAt, 8}, {kCurrencyTableAt, 8}, {kPcScriptHeap, 8}, {kPcScriptHeapSize, 8}};
+constexpr Fact kFacts[] = {{kPcActions, 3432}, {kPcCameraFunctions, 48}, {kPcRoutes, 8}, {kPcProperties, 16}, {kPcAtmosphere, 8}, {kPcStoryFlag, 8}, {kPcConditions, 16}, {kPcMissionFlag, 1}, {kPcRelationship, 8}, {kNoTransactionAt, 4}, {kPcWeather, kWeatherSize}, {kPlayerAt, 8}, {kPcPedGrid, 8}, {kPcItemCatalog, 16}, {kNewIdAt, 16}, {kPedPoolAt, 8}, {kCurrencyTableAt, 8}, {kPcScriptHeap, 8}, {kPcScriptHeapSize, 8}};
 
 constexpr bool apart() {
     for (size_t i = 1; i < sizeof kEntries / sizeof kEntries[0]; i++)
