@@ -53,7 +53,7 @@ struct Module {
     const uint8_t* file = nullptr;
     size_t file_size = 0;
 };
-constexpr int kModules = 32;
+constexpr int kModules = 64;
 bool module_add(const Module& m);
 void module_change(const Module* was, const Module& now);
 const Module* module_find(const char* name);

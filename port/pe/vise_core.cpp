@@ -17,7 +17,7 @@ const Table* vicehook_table();
 void* vicehook_row(const char* name) { return find_row(*vicehook_table(), name); }
 
 namespace {
-constexpr int kPlugins = 8, kSlots = 160;
+constexpr int kPlugins = 16, kSlots = 256;
 constexpr uint32_t kNativeReturns = 2;
 constexpr size_t kTabNameMost = 128;
 constexpr double kWaitMost = 60000;
@@ -119,6 +119,11 @@ vise_status_t add(void* ctx, Use use, void* fn, void* user, vise_handle_t* out, 
         *out = {static_cast<uint32_t>(&s - g_slots) + 1, s.generation};
         if (made) *made = &s;
         return VISE_OK;
+    }
+    static bool warned;
+    if (!warned) {
+        logf("[vise] callback limit reached: %d", kSlots);
+        warned = true;
     }
     return VISE_ERR_OUT_OF_MEMORY;
 }
@@ -472,9 +477,10 @@ const Table* vise_core_table() { return &kCoreTable; }
 
 void vise_add(const Image* image, const char* name) {
     if (g_plugin_count < kPlugins) g_plugins[g_plugin_count++] = {{}, image, name, State::Starting};
-    else logf("[vise] no caben mas complementos: %s", name);
+    else logf("[vise] plugin limit %d reached, skipped %s", kPlugins, name);
 }
 void vise_start() {
+    logf("[vise] plugins: %d/%d", g_plugin_count, kPlugins);
     if (g_plugin_count && !host_start_script(&run)) logf("[vise] no arranca: no caben mas guiones");
 }
 

@@ -24,7 +24,7 @@ namespace vp {
 namespace pe {
 namespace {
 
-constexpr int kDlls = 16;
+constexpr int kDlls = 32;
 constexpr uint32_t kProcessDetach = 0, kProcessAttach = 1, kPage = 0x1000;
 #ifndef VP_DLL_ROOM
 #define VP_DLL_ROOM 0x180000
@@ -39,6 +39,8 @@ char g_paths[kDlls][kVfsName + 8];
 const char* const kWindows[] = {"kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdiplus.dll", "winmm.dll", "ucrtbase.dll", "xinput1_4.dll", "bcrypt.dll",
                                  "advapi32.dll", "shell32.dll", "gdi32.dll", "xaudio2_9.dll", "xaudio2_8.dll"};
 constexpr int kWindowsCount = sizeof kWindows / sizeof kWindows[0];
+// Reserve registry space for the game, ViceHook, UiKit and VISE.
+static_assert(kModules >= kDlls + kWindowsCount + 4, "module registry too small");
 uint8_t g_bases[2 + kWindowsCount];
 int g_count;
 struct Outcome { char module[kVfsName]; const char* problem; } g_outcomes[kDlls + 8];
@@ -90,7 +92,7 @@ bool load(const Candidate& c) {
     return !*problem;
 }
 const char* load_it(const Candidate& c) {
-    if (g_count == kDlls) return logf("[pe] no caben mas DLL: %s", c.name), "too many mods at once";
+    if (g_count >= kDlls) return logf("[pe] no caben mas DLL: %s", c.name), "too many mods at once";
     Image& image = g_images[g_count];
     char* const path = g_paths[g_count];
     strcpy(path, c.name);
@@ -316,6 +318,7 @@ void load_vise() {
         if (!item.folder || item.name[0] == '.' || snprintf(folder, sizeof folder, "packages/%s/", item.name) >= static_cast<int>(sizeof folder)) continue;
         start(), load_package(folder);
     }
+    logf("[pe] ASI/DLL images: %d/%d", g_count, kDlls);
     if (!found) return;
     folder_add("scripts");
     vise_start();
