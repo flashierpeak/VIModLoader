@@ -6,6 +6,7 @@
 #include "host_api.h"
 #include "guard.h"
 #include "mod_input.h"
+#include "no_capture.h"
 #include "pc_code.h"
 #include "pcimage.h"
 #include "vise_gameui.h"
@@ -260,6 +261,11 @@ VISE_CALL vise_status_t emit_event(void* ctx, vise_str_view_t name, vise_str_vie
     constexpr uint32_t kFlags = VISE_EVENT_EMIT_DEFERRED | VISE_EVENT_EMIT_EXCLUDE_SELF;
     if (!ctx || !good_name(name, false) || (!payload.data && payload.len) || payload.len > VISE_EVENT_MAX_PAYLOAD_BYTES || (flags & ~kFlags)) return VISE_ERR_INVALID_ARG;
     if (payload.len && memchr(payload.data, 0, payload.len)) return VISE_ERR_INVALID_ARG;
+    if (photo_list_is_empty(name.data, name.len, payload.data, payload.len)) {
+        static bool told;
+        if (!told) told = true, logf("[pe] screen capture: not available here, HustleCity does not photograph its contacts");
+        return VISE_OK;
+    }
     const Plugin* const skip = flags & VISE_EVENT_EMIT_EXCLUDE_SELF ? static_cast<Plugin*>(ctx) : nullptr;
     if (g_in_turn && !g_natives_off && !(flags & VISE_EVENT_EMIT_DEFERRED)) return deliver(name, payload, skip), VISE_OK;
     Queued* const q = g_queued < kQueueMost ? static_cast<Queued*>(malloc(sizeof *q + name.len + payload.len)) : nullptr;
