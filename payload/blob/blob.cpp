@@ -379,6 +379,8 @@ void own_sheets() {
     used = true;
 }
 void paint_all() { own_sheets(), vp::ui::ui_repaint(); }
+// The start of a game frame, before it is known whether the mods get their turn in it.
+void paint_frame() { vp::ui::keep_show(vp::tick_idle_frames()), paint_all(); }
 
 #ifdef VP_HAS_PORT
 int ask_letters(const uint32_t* wants) { return vp::disk_ask(vp::disk_find(VP_LETTERS_NAME), 0, VP_READ_MAX, wants, VP_LETTERS_TOGETHER * sizeof *wants); }
@@ -545,7 +547,7 @@ void vp_blob_frame() {
     vp::menuhooks_look();
     vp::ui::ui_new_frame();
     if ((vp::tick_stalled_frame() && !vp::typing_open() && !vp::tick_paused_lately()) || sprites_in_active_block() != 0) return;
-    const bool painted = vp::tick_paint_now(&paint_all);
+    const bool painted = vp::tick_paint_now(&paint_frame);
     __atomic_fetch_add(&g_head.frame_dbg[painted ? 1 : 2], 1, __ATOMIC_RELAXED);
 }
 

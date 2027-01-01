@@ -213,6 +213,8 @@ bool tick_stalled_frame() {
     return __atomic_add_fetch(&g_idle_frames, 1u, __ATOMIC_RELAXED) > kStallFrames;
 }
 
+uint32_t tick_idle_frames() { return __atomic_load_n(&g_idle_frames, __ATOMIC_RELAXED); }
+
 void tick_allow_pause(bool (*each)()) { g_each_paused = each; }
 void script_runs_paused() {
     if (g_running) g_running->paused = true;

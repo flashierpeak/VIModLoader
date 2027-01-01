@@ -24,6 +24,7 @@ int image_light(int id);
 bool image_size(int id, uint16_t* w, uint16_t* h);
 
 void images_sync(TexLookup lookup, SpriteTex tex);
+bool images_waiting();
 bool image_part(int id, ImagePart* out);
 bool image_ready(int id);
 void image_prepare(int id);

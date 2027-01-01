@@ -39,6 +39,7 @@ void tick_set_paint(PaintFn paint, GateFn due);
 void tick_set_after(PaintFn f);
 bool tick_paint_now(PaintFn paint);
 bool tick_stalled_frame();
+uint32_t tick_idle_frames();
 bool tick_after_stall();
 
 void tick_enter(void* ctx);

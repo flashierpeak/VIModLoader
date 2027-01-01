@@ -84,6 +84,17 @@ bool heap_fits(uint64_t n, uint64_t first, uint64_t spare) {
     return h->free - first - spare >= n;
 }
 
+bool heap_leaves(size_t n, uint64_t left) {
+    bool any = false;
+    for (int i = 0; i < kHeaps; i++) {
+        const Heap* const h = known(i);
+        if (!h) continue;
+        any = true;
+        if (to_spare(i, h) >= n + left) return true;
+    }
+    return !any;
+}
+
 bool heap_give(void* p) {
     const uint64_t at = reinterpret_cast<uint64_t>(p);
     for (int i = 1; i < kHeaps; i++) {

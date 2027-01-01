@@ -207,7 +207,7 @@ bool flat_update(const Elem* const* e, const FlatRun& run, ScreenSize size) {
         }
         g_wait = kEvery;
     }
-    return surface_seen(g_id);
+    return g_put && g_sum == sum && !surface_pending(g_id) && surface_seen(g_id);
 }
 void flat_draw(SurfaceDraw draw) { if (g_id >= 0) surface_draw(g_id, draw); }
 

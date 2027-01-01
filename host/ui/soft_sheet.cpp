@@ -12,7 +12,7 @@ namespace vp {
 namespace ui {
 namespace {
 
-constexpr uint32_t kSide = 512, kBytes = kSide * kSide, kOwnSide = 1024;
+constexpr uint32_t kSide = 512, kBytes = kSide * kSide, kOwnSide = 2048;
 constexpr uint8_t kMark[16] = {'v', 'p', 's', 'o', 'f', 't'};
 struct Kept { uint8_t was[kBytes]; };
 Outside<Kept> g_kept;

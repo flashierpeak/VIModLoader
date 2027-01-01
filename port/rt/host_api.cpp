@@ -10,6 +10,7 @@
 #include "bc7.h"
 #include "controls.h"
 #include "game_clock.h"
+#include "heaps.h"
 #include "images.h"
 #include "made_images.h"
 #include "keyask.h"
@@ -207,7 +208,14 @@ void host_page_hide() { ui::page_sheet_hide(); }
 void host_page_changed(int bx, int by, int bw, int bh) { ui::page_sheet_changed(bx, by, bw, bh); }
 bool host_page_idle() { return ui::page_sheet_idle(); }
 
-int host_image_make(int id, const uint32_t* px, int w, int h) { return ui::made_memory(&malloc), ui::made_put(id, px, w, h); }
+static bool heap_to_spare(size_t n) {
+    // malloc() takes large blocks from whichever heap has most left. The game's first one is nearly always short.
+    if (heap_leaves(n, kHeapLow)) return true;
+    static bool told;
+    if (!told) told = true, logLine("images: short of memory, pictures of mods are kept small and may look blurry");
+    return false;
+}
+int host_image_make(int id, const uint32_t* px, int w, int h) { return ui::made_memory(&malloc, &heap_to_spare), ui::made_put(id, px, w, h); }
 
 static const uint8_t* icon_blocks(const uint32_t* px, void (*breathe)()) {
     constexpr int kSide = ui::kAppIconSide;

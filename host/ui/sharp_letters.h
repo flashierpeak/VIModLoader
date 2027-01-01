@@ -16,7 +16,7 @@ using SharpDraw = bool (*)(uint32_t code, int em, SharpInk* out);
 
 void sharp_letters_install(SharpDraw draw, SpriteTex tex);
 void sharp_letters_sync(TexLookup lookup);
-bool sharp_letter(int glyph, float scale, float aspect, Glyph* out);
+bool sharp_letter(int glyph, float scale, float aspect, uint32_t screen_h, Glyph* out);
 SpriteTex sharp_letters_texture();
 
 constexpr int kSharpSide = 1024;

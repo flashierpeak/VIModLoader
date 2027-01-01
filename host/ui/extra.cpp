@@ -27,6 +27,13 @@ Outside<Moved> g_moved;
 struct Listed { uint32_t block, from, to; Sprite first; } g_listed;
 ExtraGame g_game;
 
+struct Kept {
+    Sprite last[kKeepMost], next[kKeepMost];
+    int last_count, next_count;
+};
+Outside<Kept> g_kept;
+uint32_t g_shown, g_shown_in;  // pieces put back in this frame, first in that block
+
 using DrawOne = void (*)(const void* sprite, int32_t target, int32_t order);
 
 uint32_t active() { return __atomic_load_n(reinterpret_cast<const uint32_t*>(g_game.active), __ATOMIC_ACQUIRE) & 1; }
@@ -124,7 +131,48 @@ void extra_on_top() {
     else l.from = count - n, l.to = count;
 }
 
+uint32_t keep_before() { return g_game.draw_one ? *count_of(active()) : 0; }
+void keep_piece(uint32_t before) {
+    if (!g_game.draw_one || g_kept->next_count >= kKeepMost) return;
+    const uint32_t which = active();
+    if (*count_of(which) != before + 1) return;
+    memcpy(&g_kept->next[g_kept->next_count++], sprite_at(which, before), kSize);
+}
+void keep_turn_begins() {
+    if (!g_game.draw_one) return;
+    g_kept->next_count = 0;
+    const uint32_t which = active(), n = g_shown;
+    g_shown = 0;
+    if (!n || which != g_shown_in) return;
+    uint32_t* const count = count_of(which);
+    if (*count < n || memcmp(sprite_at(which, 0), &g_kept->last[0], kSize) != 0) return;
+    const uint32_t left = *count - n;
+    memmove(sprite_at(which, 0), sprite_at(which, n), size_t{left} * kSize);
+    *count = left;
+    Block& b = g_blocks->at[which];
+    if (b.mark != kNone) b.mark = b.mark >= static_cast<int>(n) ? b.mark - static_cast<int>(n) : kNone;
+    Listed& l = g_listed;
+    if (l.block == which && l.to) l.from >= n ? static_cast<void>(l.from -= n, l.to -= n) : static_cast<void>(l = {});
+}
+void keep_turn_ends() {
+    if (!g_game.draw_one) return;
+    memcpy(&g_kept->last[0], &g_kept->next[0], static_cast<size_t>(g_kept->next_count) * kSize);
+    g_kept->last_count = g_kept->next_count, g_kept->next_count = 0;
+}
+void keep_show(uint32_t idle_frames) {
+    if (!g_game.draw_one) return;
+    const uint32_t which = active();
+    uint32_t* const count = count_of(which);
+    if (*count != 0) return;
+    g_shown = 0;
+    if (!g_kept->last_count || idle_frames > kKeepFrames) return;
+    memcpy(sprite_at(which, 0), &g_kept->last[0], static_cast<size_t>(g_kept->last_count) * kSize);
+    *count = g_shown = static_cast<uint32_t>(g_kept->last_count), g_shown_in = which;
+}
+
 void extra_reset() {
+    memset(static_cast<void*>(&*g_kept), 0, sizeof *g_kept);
+    g_shown = 0;
     g_game = ExtraGame{}, g_listed = {};
     memset(static_cast<void*>(&*g_blocks), 0, sizeof *g_blocks);
 }

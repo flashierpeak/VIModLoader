@@ -6,7 +6,9 @@
 
 #include <string>
 
+#include "../../host/ui/extra.h"
 #include "../../host/ui/images.h"
+#include "../../host/ui/made_images.h"
 #include "../../host/ui/name64.h"
 #include "../../host/ui/ui.h"
 #include "../web/picture.h"
@@ -17,7 +19,7 @@ namespace vp {
 namespace pe {
 namespace {
 
-constexpr int kMost = 48, kIconSide = 128, kWide = 512, kHigh = 256;
+constexpr int kMost = 48, kIconSide = 128, kWide = ui::kMadeWide, kHigh = ui::kMadeHigh;
 constexpr size_t kNameMost = 256;
 constexpr uint32_t kSideMost = 4096;
 constexpr long kFileMost = 16 << 20;
@@ -75,7 +77,7 @@ vise_status_t keep(Picture* p, const uint8_t* rgba, uint32_t w, uint32_t h) {
     const int image = host_image_make(p->image, px, static_cast<int>(rw), static_cast<int>(rh));
     free(px);
     if (image >= 0) p->image = image;
-    return image >= 0 || p->small ? VISE_OK : VISE_ERR_OUT_OF_MEMORY;
+    return image >= 0 ? VISE_OK : VISE_ERR_OUT_OF_MEMORY;
 }
 vise_status_t put(const char* name, const uint8_t* rgba, uint32_t w, uint32_t h, uint64_t* out) {
     const uint64_t key = name64(name);
@@ -169,7 +171,9 @@ void sprite(int image, const uint64_t* args) {
     now[kAlpha] = cell(static_cast<int>(static_cast<float>(static_cast<int32_t>(args[kAlpha])) * part.opacity + 0.5f));
     const float from[2] = {part.uv.u0, part.uv.v0}, to[2] = {part.uv.u1, part.uv.v1};
     for (uint32_t i = 0; i < 4; i++) now[kU0 + i] = cell(from[i % 2] + (to[i % 2] - from[i % 2]) * inside(number_in(args[kU0 + i])));
+    const uint32_t before = ui::keep_before();
     native_run(kSprite, now, kSpriteCells);
+    ui::keep_piece(before);
 }
 
 }

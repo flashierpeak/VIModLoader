@@ -11,10 +11,9 @@ namespace vp {
 namespace ui {
 namespace {
 
-constexpr float kScreenTall = 2160.f;
-constexpr float kPlainEnough = 32.f;
+constexpr float kPlainEnough = 24.f;
 constexpr float kStretch = 1.1f;
-constexpr int kSizes[] = {40, 56, 80, 112, 160}, kLevels = sizeof kSizes / sizeof *kSizes;
+constexpr int kSizes[] = {32, 40, 56, 80, 112, 160}, kLevels = sizeof kSizes / sizeof *kSizes;
 constexpr int kEdge = 1, kShelves = 64;
 constexpr int kRetry = 300;
 constexpr uint8_t kFormatBc3 = 77;
@@ -110,9 +109,9 @@ void sharp_letters_sync(TexLookup lookup) {
     g_age++;
 }
 
-bool sharp_letter(int glyph, float scale, float aspect, Glyph* out) {
+bool sharp_letter(int glyph, float scale, float aspect, uint32_t screen_h, Glyph* out) {
     if (!g_draw || glyph <= 0 || glyph >= VP_FONT_GLYPHS) return false;
-    const float tall = scale * kLinePerScale / VP_FONT_LINE * VP_FONT_EM, need = tall * kScreenTall;
+    const float tall = scale * kLinePerScale / VP_FONT_LINE * VP_FONT_EM, need = tall * static_cast<float>(screen_h);
     if (!(need > kPlainEnough)) return false;
     g_wanted = true;
     if (!g_pixels) return false;

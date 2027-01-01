@@ -23,7 +23,7 @@ constexpr uint32_t kTileBlocksH = 16;
 constexpr uint32_t kTilesPerRow = kSide / 4 / kTileBlocksW;
 constexpr uint32_t kUnit = 32;
 constexpr uint32_t kGrid = kSide / kUnit;
-constexpr uint32_t kMostGrid = 1024 / kUnit;
+constexpr uint32_t kMostGrid = 2048 / kUnit;
 constexpr uint32_t kUnitBlocks = kUnit / 4;
 constexpr int kSlots = 640;
 constexpr uint32_t kCutoutMax = 256;
@@ -33,7 +33,7 @@ constexpr size_t kBigBytes = sizeof(CutoutHead) + kCutoutMax / 4 * (kCutoutMax /
 constexpr size_t kMadeBytes = sizeof(CutoutHead) + kMadeWide / 4 * (kMadeHigh / 4) * kSoftBlock;
 constexpr int kStages = kFetches;
 constexpr uint8_t kFormatBc1 = 71;
-constexpr uint64_t kRestDraws = 3;
+constexpr uint64_t kRestDraws = 8;
 constexpr uint64_t kSoftDraws = 90;
 
 constexpr int kLight = 1 << 24;
@@ -50,6 +50,7 @@ struct Slot {
     uint32_t version;
     bool soft;
     uint8_t first[kBlock];
+    bool small;  // stands in for the full one until there is room for it
 };
 
 Slot g_slots[kSlots];
@@ -67,6 +68,7 @@ bool g_soft_wanted, g_soft_missing;
 SpriteTex g_tex;
 uint64_t g_draw;
 ImageStats g_stats;
+bool g_asked;
 
 uint32_t side_of(bool soft) { return soft ? soft_sheet_side() : kSide; }
 uint32_t bit(uint32_t v, int n) { return (v >> n) & 1u; }
@@ -126,7 +128,7 @@ bool units_of(const AssetEntry& e, Units* u, size_t most = kBigBytes) {
     }
     if (kind_of(e) != kAssetCutout && !is_soft(e)) return false;
     *u = {0, 0, static_cast<uint8_t>(e.kind >> 16 & 0xff), static_cast<uint8_t>(e.kind >> 24)};
-    return u->w != 0 && u->h != 0 && u->w <= kGrid && u->h <= kGrid && e.size <= most;
+    return u->w != 0 && u->h != 0 && u->w <= kMostGrid && u->h <= kMostGrid && e.size <= most;
 }
 
 uint8_t* find_pixels(TexLookup lookup, SpriteTex tex) {
@@ -293,22 +295,29 @@ bool soft_settled(bool wanted) {
     return g_soft || g_soft_missing;
 }
 
-bool put_made(int id, const Made& m, bool may_evict) {
-    Units at;
-    if (!units_of(m.entry, &at, kMadeBytes)) return false;
-    if (!soft_settled(true)) return false;
+enum class Put : uint8_t { Done, Full, Failed };
+Put put_made(int id, const Made& m, bool may_evict, bool small = false) {
+    if (!soft_settled(true)) return Put::Failed;
     bool soft = g_soft != nullptr;
-    if (!find_place(&at, &soft, may_evict)) return false;
+    const bool large = soft && side_of(true) > kSide, high = large && !small;
+    const AssetEntry& entry = high ? m.entry : m.fallback_entry;
+    const uint8_t* body = high ? m.body : m.fallback_body;
+    Units at;
+    if (!units_of(entry, &at, kMadeBytes)) return Put::Failed;
+    // Do not lose resolution by silently falling back to the small BC1 atlas
+    // when the high-resolution atlas is temporarily full.
+    if (large ? !find_room(&at, true, may_evict) : !find_place(&at, &soft, may_evict)) return Put::Full;
     drop_under(at, soft);
     Slot* const slot = free_slot();
-    if (!slot) return false;
+    if (!slot) return Put::Failed;
     Slot* old = nullptr;
     for (Slot& s : g_slots)
         if (s.state != SlotState::Empty && s.id == id) old = &s;
-    *slot = Slot{SlotState::Ready, id, 0, 0, at, {}, g_draw, m.version, soft, {}};
-    if (old) *old = Slot{};
-    if (!place(*slot, m.body, m.entry)) return *slot = Slot{}, false;
-    return true;
+    *slot = Slot{SlotState::Ready, id, 0, 0, at, {}, g_draw, m.version, soft, {}, small};
+    if (!place(*slot, body, entry)) return *slot = Slot{}, Put::Failed;
+    // Old draw commands can still reference their UVs. Retire rather than free.
+    if (old && old != slot) old->id = -1;
+    return Put::Done;
 }
 
 void start_loading(int id, bool may_evict) {
@@ -325,13 +334,22 @@ void start_loading(int id, bool may_evict) {
     if (fetch < 0) return;
     drop_under(at, soft);
     g_stage_busy[stage] = true;
-    *slot = Slot{SlotState::Loading, id, fetch, stage, at, {}, g_draw, 0, soft, {}};
+    *slot = Slot{SlotState::Loading, id, fetch, stage, at, {}, g_draw, 0, soft, {}, false};
 }
 
 void sync_soft() {
     bool lost = false;
     if (g_draw - g_soft_used > kSoftDraws) forget_ready(true), soft_sheet_let_go(), g_soft = nullptr, g_soft_wanted = false;
-    else g_soft = soft_sheet_take(&lost), g_soft_missing = !g_soft;
+    else {
+        uint8_t* const before = g_soft;
+        const uint32_t previous_side = soft_sheet_side();
+        g_soft = soft_sheet_take(&lost);
+        g_soft_missing = !g_soft;
+        // own_sheets() can release the previous atlas before soft_sheet_take().
+        // The helper then has no old pointer to report as lost. Cached UVs and
+        // positions from the old texture must never be applied to the new one.
+        lost = lost || (before && (before != g_soft || previous_side != soft_sheet_side()));
+    }
     if (lost) g_stats.reloads++, forget_ready(true);
 }
 
@@ -362,8 +380,16 @@ bool image_size(int id, uint16_t* w, uint16_t* h) {
     return true;
 }
 
+bool images_waiting() {
+    if (g_asked || g_soft || g_soft_wanted) return true;
+    for (const Slot& s : g_slots)
+        if (s.state == SlotState::Loading) return true;
+    return false;
+}
+
 void images_sync(TexLookup lookup, SpriteTex tex) {
     g_draw++;
+    g_asked = false;
     uint8_t* const pixels = lookup && sprite_tex_set(tex) ? find_pixels(lookup, tex) : nullptr;
     if (pixels != g_pixels) forget_ready(false);
     g_pixels = pixels, g_tex = tex;
@@ -384,13 +410,18 @@ void image_prepare(int id) {
     if (g_pixels && image_size(id, &w, &h) && !slot_of(id)) start_loading(id, false);
 }
 
-bool image_part(int id, ImagePart* out) {
-    uint16_t w = 0, h = 0;
-    if (!g_pixels || !image_size(id, &w, &h)) return false;
+static bool part_of(int id, ImagePart* out, uint16_t w, uint16_t h) {
     Slot* s = slot_of(id);
     Made made;
     const bool is_made = made_find(plain(id), &made);
-    if (is_made && (!s || s->version != made.version) && put_made(id, made, true)) s = slot_of(id);
+    if (is_made && (!s || s->version != made.version || ((!s->soft || s->small) && g_soft && side_of(true) > kSide))) {
+        // No room yet, as just after another mod's pages closed: what is there already
+        // stays, or a smaller copy goes in, rather than nothing for several frames.
+        const Put put = put_made(id, made, true);
+        const bool there = s && s->state == SlotState::Ready;
+        if (put != Put::Done && !there && (put != Put::Full || side_of(true) <= kSide || put_made(id, made, true, true) != Put::Done)) return false;
+        s = slot_of(id);
+    }
     if (!s) return is_made ? void() : start_loading(id, true), false;
     s->used = g_draw;
     if (s->soft) g_soft_used = g_draw;
@@ -406,6 +437,12 @@ bool image_part(int id, ImagePart* out) {
     return true;
 }
 
+bool image_part(int id, ImagePart* out) {
+    uint16_t w = 0, h = 0;
+    g_asked = true;
+    return image_size(id, &w, &h) && g_pixels && part_of(id, out, w, h);
+}
+
 ImageStats image_stats() { return g_stats; }
 
 void images_reset() {
@@ -414,6 +451,7 @@ void images_reset() {
     g_pixels = g_soft = nullptr;
     g_soft_used = 0, g_soft_wanted = g_soft_missing = false;
     g_draw = 0;
+    g_asked = false;
     g_stats = ImageStats{};
 }
 

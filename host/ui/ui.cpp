@@ -42,7 +42,10 @@ bool g_extra;
 bool g_late;
 bool g_synced;
 bool g_hidden;
+bool g_images_synced;
 bool g_painting;
+uint64_t g_last_size_frame;
+bool g_size_polled;
 
 bool rect_usable() { return sprite_tex_set(g_rect_tex) && nat_usable(Nat::SpriteDict); }
 
@@ -79,13 +82,19 @@ void draw_rect(const Elem& e) {
 
 bool font_usable() { return g_font_lookup && nat_usable(Nat::SpriteDict); }
 
+void sync_images() {
+    if (!font_usable()) return;
+    images_sync(g_font_lookup, g_image_tex);
+    g_images_synced = true;
+}
+
 void begin_frame(ScreenSize, uint64_t, void*) {
     g_painting = true;
     g_sprites_left = g_extra ? kExtraMax : kMaxSprites;
     if (g_synced && g_late) return;
     g_synced = true;
     if (font_usable()) font_sync(g_font_lookup, g_font_tex.dict, g_font_tex.tex), more_letters_sync(g_font_lookup), sharp_letters_sync(g_font_lookup), strips_sync();
-    if (font_usable()) images_sync(g_font_lookup, g_image_tex);
+    if (!g_late || !g_images_synced) sync_images();
 }
 
 void draw_text(const Elem& e, ScreenSize size, bool strips) {
@@ -106,7 +115,7 @@ void draw_text(const Elem& e, ScreenSize size, bool strips) {
         Glyph q;
         const float advance = font_place(g, e.scale, aspect, &q);
         const bool seen = x + q.x < 1.f && x + q.x + q.w > 0.f;
-        const bool sharp = seen && sharp_letter(g, e.scale, aspect, &q);
+        const bool sharp = seen && sharp_letter(g, e.scale, aspect, size.h, &q);
         if (font_drawn(g) && seen) draw_sprite(sharp ? sharp_letters_texture() : font_is_more(g) ? more_letters_texture() : g_font_tex, x + q.x, e.y + q.y, q.w, q.h, UvRect{q.u0, q.v0, q.u1, q.v1}, e.colour);
         x += advance;
     }
@@ -291,6 +300,10 @@ static bool paint_screen() {
     if (!g_extra) extra_listed(true);
     screen_repaint();
     if (g_image_frames > 0) g_image_frames--, ui_paint_begin();
+    // Mods draw pictures with the game's sprite call even when the loader has
+    // nothing of its own on screen. Without this the image clock stands still,
+    // no old picture ever counts as unused, and a full atlas stays full.
+    if (!g_images_synced && images_waiting()) sync_images();
     surface_paint(&paint_surface);
     if (!g_extra) return extra_listed(false), false;
     extra_end();
@@ -299,14 +312,14 @@ static bool paint_screen() {
 }
 
 void ui_repaint() {
-    g_synced = false;
+    g_synced = g_images_synced = false;
     if (app_icons_any()) app_icons_frame(vp::phone_open());
     if (paint_screen()) g_sprites_left = kMaxSprites;
     phone_screen_paint();
 }
 
 void ui_new_frame() {
-    g_synced = false;
+    g_synced = g_images_synced = false;
     extra_frame();
 }
 
@@ -314,12 +327,16 @@ void ui_script_sprite() { g_script_sprite = true, g_image_frames = kImageFrames;
 void ui_set_late(bool on) { g_late = on; }
 
 void ui_after_scripts() {
+    keep_turn_ends();
     if (!g_running || !g_late) return;
     if (vp::tick_in_pause()) screen_begin();
     finish_frame();
     if (extra_ready()) paint_screen();
     if (g_script_sprite) extra_on_top();
     g_script_sprite = false;
+    // ui_repaint() is skipped on frames where the game already has sprites
+    // queued, so a mod's first pictures would wait for a frame without them.
+    if (!g_images_synced && images_waiting()) sync_images();
 }
 
 void ui_set_rect_texture(SpriteTex t) { g_rect_tex = t; }
@@ -340,6 +357,9 @@ void ui_set_font(SpriteTex t, TexLookup lookup) {
 bool ui_start(const Backend* backend) {
     install_host_resolver();
     natives_resolve_all();
+    // Both supported versions expose this getter; VISE must use the real
+    // pixel viewport rather than the default 1080p logical viewport.
+    if (!backend) nat_force(Nat::GetActualScreenResolution, true);
     const UiCaps c = ui_caps();
     const Backend nb = native_backend();
     screen_set_backend(backend ? backend : &nb);
@@ -358,6 +378,13 @@ bool ui_running() { return g_running; }
 void ui_hide(bool on) { g_hidden = on; }
 
 void ui_frame() {
+    keep_turn_begins();
+    const uint64_t now = vp::frame();
+    if (!g_size_polled || now - g_last_size_frame >= 120) {
+        ui_refresh_screen_size();
+        g_last_size_frame = now;
+        g_size_polled = true;
+    }
     screen_begin();
     if (vp::tick_after_stall()) pad_ignore_held();
     pad_poll();
@@ -366,8 +393,9 @@ void ui_frame() {
 }
 
 void ui_reset() {
-    g_running = g_late = g_extra = g_synced = g_hidden = g_script_sprite = false;
+    g_running = g_late = g_extra = g_synced = g_hidden = g_script_sprite = g_images_synced = g_size_polled = false;
     g_image_frames = 0;
+    g_last_size_frame = 0;
     extra_reset();
     memset(&g_nb, 0, sizeof g_nb);
     g_rect_tex = SpriteTex{0, 0};

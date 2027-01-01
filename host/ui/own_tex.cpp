@@ -26,7 +26,7 @@ bool pointer(uint64_t p) { return p >= 0x10000 && !(p >> 47); }
 template <class T> T at(uint64_t p) { T v; memcpy(&v, reinterpret_cast<const void*>(p), sizeof v); return v; }
 template <class T> void put(uint8_t* p, size_t off, T v) { memcpy(p + off, &v, sizeof v); }
 constexpr uint8_t kFormatBc1 = 71, kFormatBc3 = 77;
-uint32_t side_of(int n) { return n < kOwnSmall || n == kOwnPlain ? 512 : 1024; }
+uint32_t side_of(int n) { return n == kOwnSmall ? 2048 : n < kOwnSmall || n == kOwnPlain ? 512 : 1024; }
 uint32_t bytes_of(int n) { return side_of(n) * side_of(n) / (n == kOwnPlain ? 2 : 1); }
 uint32_t name_of(int n) { return 1986002945u + static_cast<uint32_t>(n); }
 
