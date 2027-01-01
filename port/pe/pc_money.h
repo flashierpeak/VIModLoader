@@ -18,6 +18,7 @@ enum class PcCall : uint8_t {
     SkeletonBone, SeeBone, BoneWhere, BoneTurn, MoveOf, SkelUpdate, SetParam,
     PedsNear,
     Native,
+    Invoke, NewObject,
     Ahead0, Ahead1, Ahead2, Ahead3, Ahead4, Ahead5,
     LampOf, LightOf,
     MakeBuffer, TakeConstants, SetPicture, FindSlot, PictureName, PictureText, PictureStart,
