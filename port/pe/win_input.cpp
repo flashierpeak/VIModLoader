@@ -1,6 +1,7 @@
 #include "../../host/ui/second_pad.h"
 #include "host_api.h"
 #include "mod_input.h"
+#include "pad_keep.h"
 #include "page_tell.h"
 #include "thread.h"
 #include "vicehook.h"
@@ -45,19 +46,40 @@ uint32_t second_state(PadState* out) {
     *out = last;
     return 0;
 }
+// Each mod sees its own buttons, so what is kept for its menu and its packet number are its own too.
+struct Reader { const void* of; uint32_t used; PadKeep keep; PadState last; };
+Reader* reader_of(const void* from) {
+    static Reader all[32];
+    static uint32_t uses;
+    const Module* const m = module_at(from);
+    const void* const of = m ? m->base : nullptr;
+    Reader* oldest = all;
+    for (Reader& r : all) {
+        if (r.used && r.of == of) return r.used = ++uses, &r;
+        if (r.used < oldest->used) oldest = &r;
+    }
+    *oldest = {of, ++uses, {}, {}};
+    return oldest;
+}
 VP_MS uint32_t XInputGetState(uint32_t player, PadState* out) {
-    static PadState last;
+    static Pad pressed;
     if (player == 1) return second_state(out);
     if (player != 0 || !out) return kNotConnected;
+    const void* const from = __builtin_return_address(0);
     Pad now{};
     getPadState(&now);
-    if (memcmp(&now, &last.pad, sizeof now)) {
-        if (now.buttons & ~last.pad.buttons) input_note();
-        else if (triggers(now) & ~triggers(last.pad)) page_pressed(window_front());
-        last.pad = now, last.packet++;
-    }
-    *out = last;
-    modkeys::pad_state(mod_asking(__builtin_return_address(0)), &out->pad);
+    if (now.buttons & ~pressed.buttons) input_note();
+    else if (triggers(now) & ~triggers(pressed)) page_pressed(window_front());
+    pressed = now;
+    modkeys::pad_state(mod_asking(from), &now);
+    Reader& r = *reader_of(from);
+    static bool told;
+    int16_t axes[4] = {now.lx, now.ly, now.rx, now.ry};
+    r.keep.step(&now.buttons, axes, window_has_focus(), clock_ms());
+    now.lx = axes[0], now.ly = axes[1], now.rx = axes[2], now.ry = axes[3];
+    if (r.keep.keeping() && !told) told = true, logf("[pe] un menu se ha abierto con L3+R3: sigue abierto al soltarlos, hasta elegir");
+    if (memcmp(&now, &r.last.pad, sizeof now)) r.last.pad = now, r.last.packet++;
+    *out = r.last;
     if (window_has_focus()) input_hide_from_game();
     return 0;
 }
