@@ -1,4 +1,5 @@
 // Based on GTAmari (MIT). See THIRD-PARTY.md.
+#include "pc_invoke.h"
 #include "pc_map.h"
 
 #include <string.h>
@@ -156,6 +157,7 @@ void pc_map_install(uint64_t image) {
 uint64_t pc_map_call(PcCall which) { return which == PcCall::HidePiece ? reinterpret_cast<uint64_t>(&Ms<&hide>::call) : 0; }
 
 bool pc_read(uint64_t from, void* to, uint64_t n) {
+    if (pc_invoke_reading() && !pc_holds(from)) return pc_invoke_read(from, to, n);
     if (from - kSlotsAt < uint64_t{kMostSlots} * kPcMapSlot && n <= uint64_t{kMostSlots} * kPcMapSlot) return read_slots(from - kSlotsAt, static_cast<uint8_t*>(to), n);
     if (pc_holds(from)) show_tables(from - pc_base());
     else if (from - store_at() < kStoreValid) g_walked = false;

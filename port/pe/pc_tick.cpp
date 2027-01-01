@@ -8,6 +8,7 @@
 #include "guard.h"
 #include "host_api.h"
 #include "pc_camera.h"
+#include "pc_invoke.h"
 #include "pc_player.h"
 #include "pc_script.h"
 #include "thread.h"
@@ -70,17 +71,18 @@ bool held() {
     if (!was) was = true, since = host_ms();
     return host_ms() - since < kMostMs;
 }
-bool any_changed() { return changed() || pc_player_changed() || pc_camera_changed(); }
+bool any_changed() { return changed() || pc_player_changed() || pc_camera_changed() || pc_invoke_changed(); }
 void run() {
     if (!thread_enter(thread_game())) return;
     host_runs_paused();
     while (!any_changed())
         if (!thread_yield(0)) return;
-    logf("[pe] un mod se ha enganchado a %s", changed() ? "la actualizacion de guiones" : pc_player_changed() ? "PLAYER_PED_ID" : "la camara");
+    logf("[pe] un mod se ha enganchado a %s", changed() ? "la actualizacion de guiones" : pc_player_changed() ? "PLAYER_PED_ID" : pc_camera_changed() ? "la camara" : "los metodos de los guiones");
     do {
         if (const Inside in(changed() ? pc_site_mod(kPcFrameCall) : 0, VP_DOES_HOOK); changed() && !held()) reinterpret_cast<MsFn<void, void*>>(g_image + kPcFrameTask)(&g_script);
         if (const Inside in(pc_player_changed() ? pc_site_mod(kPcPlayerCall) : 0, VP_DOES_HOOK); pc_player_changed() && !host_in_pause()) pc_player_turn();
         if (const Inside in(pc_camera_changed() ? pc_site_mod(kPcCameraCall) : 0, VP_DOES_HOOK); !host_in_pause()) pc_camera_turn();
+        if (const Inside in(pc_invoke_changed() ? pc_site_mod(kPcInvoke) : 0, VP_DOES_HOOK); pc_invoke_changed() && !host_in_pause()) pc_invoke_turn();
     } while (thread_yield(0));
 }
 
@@ -148,7 +150,7 @@ void pc_tick_frame() {
 
 bool pc_tick_opens(uint64_t at, uint64_t n) {
     const uint64_t from = g_image + kPcFrameCall;
-    return pc_player_opens(at, n) || pc_camera_opens(at, n) || (g_image && at >= from && n <= 5 && at + n <= from + 5);
+    return pc_player_opens(at, n) || pc_camera_opens(at, n) || pc_invoke_opens(at, n) || (g_image && at >= from && n <= 5 && at + n <= from + 5);
 }
 
 void* pc_spare_take(uint64_t wanted, uint64_t n) {

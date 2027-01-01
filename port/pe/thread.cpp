@@ -22,6 +22,7 @@
 #include "pc_tuning.h"
 #include "pc_weather.h"
 #include "pc_people.h"
+#include "pc_invoke.h"
 #include "pc_script.h"
 #include "pc_tick.h"
 #include "pc_world.h"
@@ -517,6 +518,7 @@ static void tell_long_turn() {
 bool thread_yield(uint32_t ms) {
     if (visiting()) visit_ends(false);
     Thread* const me = thread_now();
+    const bool aside = pc_invoke_aside();
     tell_long_turn();
     pc_world_leave();
     const uint64_t worked = real_us() - g_entered;
@@ -529,6 +531,7 @@ bool thread_yield(uint32_t ms) {
     while (waited && me->held && !me->ends) waited = host_wait(0);
     waited = back_from(me, waited, was), who_set(ran);
     if (me->ends && !me->done && me != thread_game()) thread_exit(me->exit_code);
+    if (aside) pc_invoke_again();
     return waited;
 }
 

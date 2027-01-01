@@ -3,6 +3,7 @@
 #include "gone.h"
 #include "guard.h"
 #include "pc_camera.h"
+#include "pc_invoke.h"
 #include "pc_player.h"
 #include "pc_tick.h"
 #include "pc_wardrobe.h"
@@ -16,7 +17,7 @@ struct Site { uint32_t rva, size; bool table; };
 constexpr uint32_t kMostSize = 48;
 constexpr Site kSites[] = {{kPcFrameCall, 5, false}, {kPcPlayerCall, 5, false}, {kPcCameraCall, 9, false}, {kPcCameraFunctions, 48, true},
                            {0x3C0C030, 16, false}, {0x3C0ED20, 16, false}, {0x3C0FA70, 16, false}, {0x3C17B00, 16, false}, {0x3E82F40, 16, false}, {0x3E8A3F0, 16, false},
-                           {kPcVestOff, 16, false}, {kPcStrip, 16, false}};
+                           {kPcVestOff, 16, false}, {kPcStrip, 16, false}, {kPcInvoke, 16, false}};
 constexpr int kCount = sizeof kSites / sizeof kSites[0];
 uint8_t g_was[kCount][kMostSize];
 uint64_t g_image;

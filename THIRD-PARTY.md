@@ -17,6 +17,7 @@ VIModLoader's own code is under the GPL-3.0 ([LICENSE](LICENSE)). It is built wi
 | [Kerosene](https://github.com/ACDevkit/Kerosene): which picture shows each item, table by afkarxyz | `port/dll/game_names.cpp` | MIT, below |
 | [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs), Ahmet Dedeler, and silicon-rans, Microsoft: inside ViceHook's picture reader | downloaded by `dependencies.sh` with ViceHook, compiled in | MIT; their notices are in that file |
 | [GTAmari](https://github.com/StackOwOFlow/gtamari), StackOwOFlow, and [its PS5 version](https://github.com/rigid94/gtamari), rigid94: how the game keeps its map | `port/pe/pc_map.cpp` (written anew from what they found) | MIT, below |
+| [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu), James St-Pierre: entering a script of the game and running one of its methods (adapted), and where those functions are | `port/pe/pc_invoke.cpp`, `game/*/host_invoke.h` | MIT, below |
 | GTA VI NativeDB, from ScriptHook VI: names and ids of the natives (adapted: turned into tables with the PS5 addresses) | `game/*/host_all_natives.h`, `host_pc_natives.h`, `vise_natives.h`, `natives_gen.h` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [stb_image, stb_truetype](https://github.com/nothings/stb), Sean Barrett | downloaded by `dependencies.sh`, compiled in | MIT or public domain |
 | [minimp3](https://github.com/lieff/minimp3), lieff | `host/core/minimp3` | CC0 1.0 |
@@ -114,6 +115,32 @@ SOFTWARE.
 MIT License
 
 Copyright (c) 2026 ACDevkit and the Kerosene contributors (https://github.com/ACDevkit/Kerosene, https://kerosene.gg)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## OpenLeonidaMenu
+
+```
+MIT License
+
+Copyright (c) 2026 James St-Pierre
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
