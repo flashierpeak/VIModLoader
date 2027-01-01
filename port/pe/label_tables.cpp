@@ -22,13 +22,13 @@ static_assert(sizeof(Group) == 0x110, "un grupo del juego");
 struct KindGroup { uint8_t mark[kSeats]; struct { uint32_t hash, unused; uint64_t options; uint16_t count, unused2[3]; } seat[kSeats]; };
 static_assert(sizeof(KindGroup) == 0x190, "un grupo del juego");
 
-struct Map { uint64_t at; Group* groups; uint32_t count; bool good; };
+struct Map { uint64_t at; Group* groups; uint32_t count; bool good, writable; };
 struct Change { uint32_t hash; uint8_t was; uint8_t* mark; uint64_t* place; uint64_t theirs, ours, map; };
 
 TextStore g_store;
 void (*g_log)(const char*);
-Map g_maps[kMaps];
-uint32_t g_map_count, g_mask;
+Map g_maps[kMaps], g_before[kMaps];
+uint32_t g_map_count, g_before_count, g_mask;
 uint64_t g_print;
 Change g_changes[kChanges];
 uint32_t g_change_count, g_next_look;
@@ -77,14 +77,21 @@ template <class Each> Seen walk(Each each) {
             const uint64_t first = at<uint64_t>(map + 8);
             if (!groups || !pointer(first)) continue;
             seen.count++, seen.print += (map ^ first << 7 ^ groups) * 0x9E3779B97F4A7C15ull;
-            each(Map{map, reinterpret_cast<Group*>(first), groups, false});
+            each(Map{map, reinterpret_cast<Group*>(first), groups, false, false});
         }
     }
     return seen;
 }
 
-bool good(const Map& m) {
-    if (m.count > kMostGroups || (m.count & (m.count - 1)) || !host_readable(reinterpret_cast<uint64_t>(m.groups), uint64_t{m.count} * sizeof(Group))) return false;
+// Asking the system about memory is slow, so a map that has not moved keeps its answer.
+const Map* known(const Map& m) {
+    for (uint32_t i = 0; i < g_before_count; i++)
+        if (g_before[i].at == m.at && g_before[i].groups == m.groups && g_before[i].count == m.count && g_before[i].good) return &g_before[i];
+    return nullptr;
+}
+bool good(const Map& m, bool readable) {
+    if (m.count > kMostGroups || (m.count & (m.count - 1))) return false;
+    if (!readable && !host_readable(reinterpret_cast<uint64_t>(m.groups), uint64_t{m.count} * sizeof(Group))) return false;
     bool open = false;
     int used = 0;
     for (uint32_t g = 0; g < m.count && (!open || !used); g++)
@@ -147,11 +154,16 @@ bool look() {
     if (now.odd) return refuse("textos del juego: no son como se espera, se quedan los suyos"), false;
     if (now.print == g_print && mask == g_mask) return false;
     g_changed = true, g_generation++;
-    g_map_count = 0;
+    memcpy(g_before, g_maps, g_map_count * sizeof *g_maps);
+    g_before_count = g_map_count, g_map_count = 0;
     walk([](Map m) {
         for (uint32_t i = 0; i < g_map_count; i++)
             if (g_maps[i].at == m.at) return;
-        if (g_map_count < kMaps) m.good = good(m), g_maps[g_map_count++] = m;
+        if (g_map_count >= kMaps) return;
+        const Map* const old = known(m);
+        m.good = good(m, old != nullptr);
+        m.writable = m.good && (old ? old->writable : host_writable(reinterpret_cast<uint64_t>(m.groups), sizeof(Group)));
+        g_maps[g_map_count++] = m;
     });
     uint32_t left = 0;
     for (uint32_t i = 0; i < g_change_count; i++)
@@ -163,7 +175,7 @@ bool look() {
     g_print = now.print, g_mask = mask;
     uint32_t usable = 0, open = 0;
     for (uint32_t i = 0; i < g_map_count; i++)
-        if (g_maps[i].good) usable++, open += host_writable(reinterpret_cast<uint64_t>(g_maps[i].groups), sizeof(Group));
+        if (g_maps[i].good) usable++, open += g_maps[i].writable;
     if (now.count && !usable) refuse("textos del juego: sus indices no son como se espera, se quedan los suyos");
     if (usable && !open) refuse("textos del juego: no se dejan escribir");
     if (open && !g_told && g_log) {
