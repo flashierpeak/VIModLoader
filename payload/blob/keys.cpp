@@ -34,6 +34,7 @@ KeyHandler g_handler;
 bool (*g_muted)();
 uint32_t g_told;
 uint32_t g_before;
+uint32_t g_press_id, g_press_at;
 uint32_t g_blocked_at;
 bool g_typed;
 uint32_t g_typed_at;
@@ -70,10 +71,11 @@ void new_keys() {
     }
 }
 constexpr uint32_t kCtrl = 0x11;
+uint32_t g_closing;  // buttons still down since the console keyboard closed
 constexpr uint32_t kMouseButtons = kPadL2 | kPadR2;
 void pc_keys(bool muted, bool mouse) {
     if (!g_handler && !g_polled) return;
-    const uint32_t raw = mouse ? pad_raw() & ~kMouseButtons : pad_raw();
+    const uint32_t raw = pad_raw() & ~(g_closing | (mouse ? kMouseButtons : 0u));
     const uint32_t now = (raw & ~kPadPanel) | (padgate_hidden() & kPadPanel);
     uint16_t down = 0, up = 0;
     if (muted || tick_after_stall()) {
@@ -114,7 +116,7 @@ void mouse_frame(bool on) {
         touchmouse_forget();
         return;
     }
-    const uint32_t held = pad_raw() | padgate_hidden();
+    const uint32_t held = (pad_raw() | padgate_hidden()) & ~g_closing;
     typing_combo(shortcut_frame(held), &tell_typed);
     const uint32_t fresh = held & ~g_held & ~(kPadPanel | g_shortcut | (touchmouse_awake() ? kMouseButtons : 0));
     const Touch t = touch_read(g_touch);
@@ -130,13 +132,28 @@ void mouse_frame(bool on) {
     if (leaves) touchmouse_forget();
 }
 
+// The button that closed the keyboard is often still down, and the console may only show
+// it to us a moment later: nobody gets it until it is let go.
+constexpr uint32_t kSettleMs = 400;
+uint32_t g_closed_at;
+bool g_settling;
+void swallow_closing(uint32_t pad) {
+    if (g_settling && tick_ms() - g_closed_at >= kSettleMs) g_settling = false;
+    g_closing = g_settling ? pad : g_closing & pad;
+    if (!g_settling && !g_closing) return;
+    const uint32_t hide = g_settling ? ~0u : g_closing;
+    padgate_hide(hide), pad_take(hide);
+}
+
 bool g_writing;
 void write_frame(uint32_t fresh, bool menu) {
     const bool panel = g_panel_long && !g_panel_was;
     g_panel_was = g_panel_long, g_panel_long = false;
     if (menu) return;
+    const bool was = g_writing;
     g_writing = typing_frame({fresh, keys_mod_has_input(), panel}, &tell_typed);
-    if (!g_writing) return;
+    if (was && !g_writing) g_settling = true, g_closed_at = tick_ms(), g_closing = ~0u;
+    if (!was && !g_writing) return;
     padgate_hide(~0u);
     pad_take(~0u);
 }
@@ -150,6 +167,8 @@ void keys_polled() { g_polled = true; }
 void keys_set_handler(KeyHandler h) { g_handler = h; }
 void keys_set_muted(bool (*muted)()) { g_muted = muted; }
 void keys_note_blocked() { g_blocked = true, g_blocked_at = tick_ms(); }
+uint32_t keys_press_id() { return g_press_id; }
+uint32_t keys_press_age() { return tick_ms() - g_press_at; }
 void keys_note_keyboard() { g_typed = true, g_typed_at = tick_ms(); }
 bool keys_mod_has_keyboard() { return g_typed && tick_ms() - g_typed_at < kBlockedMs; }
 bool keys_mod_has_input() { return keys_mod_has_pad() || keys_mod_has_keyboard(); }
@@ -178,15 +197,17 @@ int keys_state(uint32_t vk) {
 
 void keys_frame() {
     spaced_frame();
+    swallow_closing(pad_raw() | padgate_hidden());
     new_keys();
     const bool muted = (g_muted && g_muted()) || g_writing;
     const bool mouse = g_mouse_wanted && !muted && g_mouse_wanted();
-    if (g_routes) g_routes->held(muted ? 0 : (pad_raw() & ~kPadPanel) | (padgate_hidden() & kPadPanel), g_handler);
+    if (g_routes) g_routes->held(muted ? 0 : ((pad_raw() & ~kPadPanel) | (padgate_hidden() & kPadPanel)) & ~g_closing, g_handler);
     pc_keys(muted, mouse && touchmouse_awake());
     if (g_routes) g_routes->frame(tick_ms());
     if (g_mouse_wanted) mouse_frame(mouse);
-    const uint32_t now = pad_physical(), fresh = now & ~g_before;
+    const uint32_t now = pad_physical() & ~g_closing, fresh = now & ~g_before;
     g_before = now;
+    if (fresh & (kPadCross | kPadSquare | kPadTriangle)) g_press_id += g_press_id + 1 ? 1 : 2, g_press_at = tick_ms();
     controls_frame(muted ? 0 : now);
     write_frame(fresh, muted && !g_writing);
     if (!g_handler) return;

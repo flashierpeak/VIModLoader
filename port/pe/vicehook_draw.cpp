@@ -1,3 +1,4 @@
+#include "text_field.h"
 #include "../../host/ui/asked.h"
 #include "../../host/ui/decor.h"
 #include "../../host/ui/images.h"
@@ -28,7 +29,7 @@ constexpr float kFar = 1e6f;
 template <class... F> bool sane(F... v) { return ((v > -kFar && v < kFar) && ...); }
 
 void draw_rect(float x, float y, float w, float h, uint32_t rgba) { if (sane(x, y, w, h)) ::drawRect(x, y, w, h, rgba); }
-void draw_text(const char* s, float x, float y, float size, uint32_t rgba, int align) { if (sane(x, y, size)) ::drawText(s, x, y, size, rgba, align); }
+void draw_text(const char* s, float x, float y, float size, uint32_t rgba, int align) { if (sane(x, y, size)) field_live_text(s), ::drawText(s, x, y, size, rgba, align); }
 void draw_image(int id, float x, float y, float w, float h, float opacity) { if (sane(x, y, w, h, opacity)) ::drawImage(id, x, y, w, h, opacity); }
 void layer_draw(int layer, float dx, float dy) { if (sane(dx, dy)) ::layerDraw(layer, dx, dy); }
 

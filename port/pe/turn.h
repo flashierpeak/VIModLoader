@@ -67,6 +67,22 @@ struct Nap {
     }
 };
 
+// While the console keyboard is up the game may give the mods no turn at all. That time
+// does not pass for them, or what they time themselves (who answers, who waits) runs out.
+class StoppedTime {
+public:
+    void turn(uint64_t now, bool typed) {
+        if (typed && seen_ && now > last_ + kStopped) us_ += now - last_ - kTurn;
+        seen_ = typed, last_ = now;
+    }
+    uint64_t us() const { return us_; }
+
+private:
+    static constexpr uint64_t kStopped = 200000, kTurn = 33000;
+    uint64_t last_ = 0, us_ = 0;
+    bool seen_ = false;
+};
+
 class FrameClock {
 public:
     uint64_t now(uint64_t frame, uint64_t entered, uint64_t real) {

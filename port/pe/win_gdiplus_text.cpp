@@ -1,6 +1,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "text_field.h"
 #include "../web/font.h"
 #include "gdip.h"
 #include "host_api.h"
@@ -281,6 +282,7 @@ int GdipDrawString(void* h, const wchar_t* s, int n, void* font, const RectF* bo
     const Format* const given = as<Format>(format, Is::Format);
     if (!g || !f || !b || !s || !box) return kBadParameter;
     const Format& how = given ? *given : kPlain;
+    field_text(s, n);
     const Painting painting(ui::Cost::Letters);
     const Text mine = text_from(s, n);
     fetch_letters(mine, *f);

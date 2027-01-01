@@ -112,6 +112,9 @@ void host_set_menu(bool (*is_open)()) { g_menu_is_open = is_open, keys_set_muted
 bool host_menu_open() { return g_own_page || (g_menu_is_open && g_menu_is_open()); }
 int host_key(uint32_t vk) { return keys_state(vk); }
 bool host_key_held(uint32_t vk) { return keys_held(vk); }
+HostPress host_last_press() { return {keys_press_id(), keys_press_age()}; }
+bool host_typed() { return typing_lately(); }
+bool host_ask_text(int (*field)(uint32_t code, bool key), int erase) { return typing_ask(field, erase); }
 int host_key_text(uint32_t vk, char* out, int cap) { return typing_text(vk, out, cap); }
 void host_key_claim(uint32_t vk) { keys_claim(vk); }
 void host_pad_read() { keyask_pad_read(); }

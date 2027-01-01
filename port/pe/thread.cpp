@@ -265,11 +265,26 @@ uint32_t real_ms() { return static_cast<uint32_t>(real_us() / 1000); }
 
 }
 
-uint32_t clock_ms() { return host_ms() + g_skipped; }
+static FrameClock g_clock;
+static StoppedTime g_stopped_ms, g_stopped_us;  // the game's clock and the fine one need not stop together
+static uint64_t running_us() { return g_clock.now(uint64_t{host_ms()} * 1000, g_entered, real_us()); }
+static void note_stop() {
+    static bool was;
+    const bool typed = host_typed();
+    if (!typed && !was) return;
+    was = typed;
+    const uint64_t before = g_stopped_us.us();
+    g_stopped_ms.turn(uint64_t{host_ms()} * 1000, typed);
+    g_stopped_us.turn(running_us(), typed);
+    static int told;
+    if (g_stopped_us.us() == before || told >= 6) return;
+    told++;
+    logf("[pe] con el teclado abierto los mods han estado %u ms sin turno: no cuentan para ellos", static_cast<unsigned>((g_stopped_us.us() - before) / 1000));
+}
+uint32_t clock_ms() { return host_ms() + g_skipped - static_cast<uint32_t>(g_stopped_ms.us() / 1000); }
 uint32_t clock_skipped_ms() { return g_skipped; }
 uint64_t clock_fine_us() {
-    static FrameClock clock;
-    return clock.now(uint64_t{host_ms()} * 1000, g_entered, real_us()) + uint64_t{g_skipped} * 1000;
+    return running_us() + uint64_t{g_skipped} * 1000 - g_stopped_us.us();
 }
 
 void threads_install(Sysarch sysarch) { g_sysarch = sysarch; }
@@ -335,6 +350,7 @@ bool thread_enter(Thread* t) {
     if (!t || !set_gs(&t->teb)) return false;
     g_now = t;
     g_entered = real_us();
+    note_stop();
     return true;
 }
 

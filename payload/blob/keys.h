@@ -15,6 +15,8 @@ int keys_state(uint32_t vk);
 void keys_set_mouse(bool (*wanted)(), void (*moved)(const HostMouse&));
 void keys_set_touch(const volatile uint8_t* touch);
 void keys_note_keyboard();
+uint32_t keys_press_id();
+uint32_t keys_press_age();
 bool keys_mod_has_keyboard();
 bool keys_mod_has_input();
 bool keys_mod_has_pad();

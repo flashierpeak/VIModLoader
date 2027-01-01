@@ -4,6 +4,7 @@
 
 #include "../web/font.h"
 #include "gdip.h"
+#include "text_field.h"
 #include "win.h"
 
 namespace vp {
@@ -112,6 +113,7 @@ int TextOutW(void* dc, int x, int y, const wchar_t* s, int n) {
     const GdiFont& f = font_of(*t);
     const float w = width_of(s, n, f), across = static_cast<float>(x) - ((t->align & kCenter) == kCenter ? w / 2 : t->align & kRight ? w : 0);
     const uint32_t down = t->align & kBaseline;
+    field_text(s, n);
     line_out(b, *t, across, y - (down == kBaseline ? up(f) : down == kBottom ? high(f) : 0), s, n, whole(b));
     return 1;
 }
@@ -138,6 +140,7 @@ int DrawTextW(void* dc, const wchar_t* s, int n, Rect* r, uint32_t how) {
         if (s[i] == '\r' || (s[i] == '&' && !(how & kNoPrefix) && ++i >= n)) continue;
         text[size++] = how & kOneLine && s[i] == '\n' ? L' ' : s[i];
     }
+    if (!(how & kMeasure)) field_text(text, size);
     const GdiFont& f = font_of(*t);
     const web::Style style = style_of(f);
     struct Line { int from, to; float w; } lines[kLines];

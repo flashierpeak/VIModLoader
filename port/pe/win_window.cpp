@@ -4,6 +4,7 @@
 #include "guard.h"
 #include "host_api.h"
 #include "page_tell.h"
+#include "text_field.h"
 #include "win.h"
 #include "win_crt.h"
 #include "win_cursor.h"
@@ -16,6 +17,7 @@ namespace {
 using Proc = MsFn<int64_t, void*, uint32_t, uint64_t, int64_t>;
 constexpr int kClasses = 24, kWindows = 24, kQueue = 128, kName = 64, kProps = 32;
 constexpr uint32_t kErrNoClass = 1407, kErrClassExists = 1410, kErrBadWindow = 1400;
+enum : uint32_t { kKeyDown = 0x100, kKeyUp = 0x101, kChar = 0x102 };
 enum : uint32_t { kCreate = 0x1, kDestroy = 0x2, kNcCreate = 0x81, kQuit = 0x12 };
 
 struct Class { wchar_t name[kName]; Proc proc; void* cursor; };
@@ -46,7 +48,7 @@ Window* g_front = &g_game;
 int32_t g_cursor[2], g_clip[4];
 float g_at[2];
 bool g_clipped;
-void* g_capture;
+void* g_capture, *g_caret;
 uint32_t g_message_time;
 enum : uint32_t { kSetCursor = 0x20, kMouseMove = 0x200, kLeftDown = 0x201, kRightDown = 0x204, kWheel = 0x20A };
 uint32_t g_buttons, g_clicked;
@@ -156,6 +158,8 @@ int DestroyWindow(void* h) {
     w->surface = -1, w->visible = false;
     if (g_front == w) g_front = &g_game;
     if (g_capture == w) g_capture = nullptr;
+    if (g_caret == w) g_caret = nullptr;
+    field_gone(w);
     if (w->proc) w->proc(w, kDestroy, 0, 0);
     for (Prop& p : g_props)
         if (p.window == w) p = {};
@@ -356,6 +360,7 @@ int UpdateLayeredWindow(void* h, void*, const int32_t* at, const int32_t* size, 
     if (k > 1) fine_release(fine);
     const bool front = shown_in_front(*w);
     if (ok && front) thread_paints();
+    if (ok && w->visible) field_painted(w, window_has_focus() && g_front->thread == w->thread ? g_front : nullptr);
     if (ok && w->visible && page_painted(front ? g_front : w, w->w, w->h, w->up, ui::surface_stats().changes != before)) input_answered();
     w->up = w->up || (ok && w->visible);
     if (w->used && w->surface == surface) place(*w);
@@ -384,6 +389,16 @@ void post(uint32_t thread, void* window, uint32_t what, uint64_t w, int64_t l) {
         return;
     }
 }
+int typed_waiting(const Window* w) {
+    int n = 0;
+    for (const Queued& q : g_queue) n += q.used && q.m.window == w && q.m.what >= kKeyDown && q.m.what <= kChar;
+    return n;
+}
+void type_key(Window* w, uint32_t vk, uint16_t c) {
+    post(w->thread, w, kKeyDown, vk, 1);
+    if (c) post(w->thread, w, kChar, c, 1);
+    post(w->thread, w, kKeyUp, vk, 0xC0000001);
+}
 int PostMessageW(void* h, uint32_t what, uint64_t w, int64_t l) {
     if (h == &g_game) return 1;
     if (!h) return post(thread_now()->id, nullptr, what, w, l), 1;
@@ -393,6 +408,10 @@ int PostMessageW(void* h, uint32_t what, uint64_t w, int64_t l) {
 }
 int PostThreadMessageW(uint32_t thread, uint32_t what, uint64_t w, int64_t l) { return post(thread, nullptr, what, w, l), 1; }
 void PostQuitMessage(int code) { post(thread_now()->id, nullptr, kQuit, static_cast<uint64_t>(code), 0); }
+void* SetFocus(void* h) {
+    Window* const before = g_front;
+    return h && !SetForegroundWindow(h) ? nullptr : before;
+}
 int64_t SendMessageW(void* h, uint32_t what, uint64_t w, int64_t l) {
     Window* const to = h == &g_game ? nullptr : need(h);
     return to ? CallWindowProcW(to->proc, h, what, w, l) : 0;
@@ -638,8 +657,19 @@ int GetMonitorInfoW(void* h, Monitor* out) {
 void* SetWindowsHookExW(int, void*, void*, uint32_t) { return set_error(kErrAccess), nullptr; }
 int UnhookWindowsHookEx(void*) { return answer(false, kErrBadHandle); }
 int64_t CallNextHookEx(void*, int, uint64_t, int64_t) { return 0; }
+int CreateCaret(void* h, void*, int, int) { return need(h) ? g_caret = h, 1 : 0; }
+int ShowCaret(void* h) {
+    void* const on = h ? h : g_caret;
+    if (!on || !need(on)) return 0;
+    return field_caret(on), 1;
+}
+int HideCaret(void*) { return g_caret != nullptr; }
+int DestroyCaret() { return g_caret ? g_caret = nullptr, 1 : 0; }
+int SetCaretPos(int, int) { return g_caret != nullptr; }
+uint32_t GetCaretBlinkTime() { return 530; }
 
 const Row kRows[] = {
+    VP_ROW(CreateCaret), VP_ROW(ShowCaret), VP_ROW(HideCaret), VP_ROW(DestroyCaret), VP_ROW(SetCaretPos), VP_ROW(GetCaretBlinkTime), VP_ROW(SetFocus), VP_ROW_AS("GetFocus", GetForegroundWindow),
     VP_ROW(RegisterClassW), VP_ROW(RegisterClassExW), VP_ROW(UnregisterClassW), VP_ROW(DefWindowProcW), VP_ROW(CreateWindowExW), VP_ROW(DestroyWindow),
     VP_ROW(SetWindowsHookExW), VP_ROW(UnhookWindowsHookEx), VP_ROW(CallNextHookEx),
     VP_ROW(IsWindow), VP_ROW(IsWindowVisible), VP_ROW(IsIconic), VP_ROW(ShowWindow), VP_ROW(SetWindowPos), VP_ROW(GetClientRect), VP_ROW(GetWindowRect),
@@ -660,6 +690,14 @@ const Table kTable = table_of(kRows);
 }
 
 const Table* window_table() { return &kTable; }
+int window_type(void* h, uint32_t code, bool key) {
+    constexpr uint32_t kPacket = 0xE7;
+    Window* const w = h == &g_game ? nullptr : find(h);
+    if (!w || !w->visible || !w->proc) return -1;
+    if (typed_waiting(w)) return 0;
+    const bool same_vk = (code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9') || code == ' ', small = code >= 'a' && code <= 'z';
+    return type_key(w, key || same_vk ? code : small ? code - 32 : kPacket, static_cast<uint16_t>(code)), 1;
+}
 void windows_forget(const Gone& g) {
     const auto its = [&g](Proc p) { return g.holds(reinterpret_cast<const void*>(p)); };
     for (Window& w : g_windows)

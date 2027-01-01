@@ -12,19 +12,25 @@ constexpr uint32_t kChoose = kPadCross | kPadSquare | kPadTriangle;
 constexpr int kOpens = 3;
 constexpr int kAnswers = 3;
 constexpr size_t kChunk = 12;
+constexpr int kAskTurns = 30, kFieldTurns = 180;
+constexpr uint32_t kBackspace = 0x08, kEnter = 0x0D, kEscape = 0x1B;
 
-enum class Step : uint8_t { Idle, Opening, Asking, Open, Clearing, Sending };
+enum class Step : uint8_t { Idle, Opening, Asking, Open, Clearing, Sending, Field };
 Keyboard g_keyboard;
 Step g_step;
 int g_wait;
 bool g_answered;
 bool g_wanted;
-bool g_front;
+bool g_front, g_lately;
 bool g_offered;
 char g_piece[kChunk + 1];
 size_t g_at;
 uint32_t g_vk, g_with;
 bool g_combo;
+int g_ask;
+TypeField g_field;
+int g_erase;
+bool g_done, g_closed;
 
 size_t utf8_of(const uint16_t* text, size_t* at, char* out) {
     uint32_t c = text[*at];
@@ -85,10 +91,24 @@ bool send_next(TypeKey key) {
     }
     return false;
 }
+bool fill_field() {
+    const uint16_t* const text = g_keyboard.text();
+    for (;;) {
+        const bool erasing = g_done && g_erase > 0, writing = g_done && !erasing && text[g_at];
+        if (!erasing && !writing && g_closed) return false;
+        const uint32_t code = erasing ? kBackspace : writing ? text[g_at] : g_done ? kEnter : kEscape;
+        const int took = g_field(code, !writing);
+        if (took == kFieldGone) return false;
+        if (took == kFieldBusy) return g_wait-- > 0;
+        g_wait = kFieldTurns;
+        erasing ? static_cast<void>(g_erase--) : writing ? static_cast<void>(g_at++) : static_cast<void>(g_closed = true);
+    }
+}
 void open_keyboard() {
     g_offered = true;
     const bool open = g_keyboard.open();
     __atomic_store_n(&g_front, open, __ATOMIC_RELEASE);
+    if (open) __atomic_store_n(&g_lately, true, __ATOMIC_RELEASE);
     g_step = open ? Step::Open : Step::Idle;
 }
 
@@ -100,10 +120,27 @@ void typing_combo(uint32_t vk, TypeKey key) {
 }
 void typing_set(const Keyboard& keyboard) { g_keyboard = keyboard; }
 
+bool typing_ask(TypeField field, int erase) {
+    if (!g_keyboard.open || g_step != Step::Idle || __atomic_load_n(&g_ask, __ATOMIC_ACQUIRE)) return false;
+    g_field = field, g_erase = erase;
+    __atomic_store_n(&g_ask, kAskTurns, __ATOMIC_RELEASE);
+    return true;
+}
+
 bool typing_frame(const TypingInput& in, TypeKey key) {
     if (!g_keyboard.open || !key) return false;
     switch (g_step) {
         case Step::Idle:
+            if (const int left = __atomic_load_n(&g_ask, __ATOMIC_ACQUIRE)) {
+                if (g_field) {
+                    open_keyboard(), g_offered = false;
+                    __atomic_store_n(&g_ask, 0, __ATOMIC_RELEASE);
+                    if (g_step != Step::Open) g_field = nullptr;
+                    return g_step == Step::Open;
+                }
+                __atomic_store_n(&g_ask, in.listens ? 0 : left - 1, __ATOMIC_RELEASE);
+                if (in.listens) return g_wanted = true, g_step = Step::Opening, g_wait = 0, false;
+            }
             g_wanted = in.held_panel && in.listens;
             if (g_wanted || (in.listens && (in.fresh & kChoose))) g_step = Step::Opening, g_wait = g_wanted ? 0 : kOpens;
             return false;
@@ -125,9 +162,14 @@ bool typing_frame(const TypingInput& in, TypeKey key) {
             if (now == Typed::Running) return true;
             __atomic_store_n(&g_front, false, __ATOMIC_RELEASE);
             g_at = 0;
+            if (g_field) return g_done = now == Typed::Done, g_closed = false, g_wait = kFieldTurns, g_step = Step::Field, true;
             g_step = now == Typed::Done && g_keyboard.text()[0] ? (g_answered ? Step::Clearing : Step::Sending) : Step::Idle;
             return true;
         }
+        case Step::Field:
+            if (fill_field()) return true;
+            g_field = nullptr, g_step = Step::Idle;
+            return false;
         case Step::Clearing:
             if (!g_vk) return press(key, 'A', kCtrl), true;
             release(key);
@@ -152,6 +194,9 @@ int typing_text(uint32_t vk, char* out, int cap) {
     return static_cast<int>(n);
 }
 
+bool typing_lately() {  // open now, or at some moment since the last time this was asked
+    return __atomic_exchange_n(&g_lately, typing_open(), __ATOMIC_ACQ_REL) || typing_open();
+}
 bool typing_open() { return __atomic_load_n(&g_front, __ATOMIC_ACQUIRE); }
 bool typing_down(uint32_t vk) { return vk && (vk == g_vk || vk == g_with) && (vk != kPacket || g_piece[0]); }
 
@@ -161,6 +206,7 @@ void typing_reset() {
     __atomic_store_n(&g_front, false, __ATOMIC_RELEASE);
     g_wait = 0, g_at = 0, g_vk = g_with = 0;
     g_answered = g_wanted = g_offered = g_combo = false;
+    g_field = nullptr, g_erase = g_ask = 0;
     g_piece[0] = 0;
 }
 

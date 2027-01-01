@@ -19,6 +19,8 @@ struct Table;
 const Table* gdi_text_table();
 bool dc_bits(void* dc, Bits* out);
 void input_note();
+struct FieldPress input_last_press();
+int window_type(void* window, uint32_t code, bool key);
 bool window_shift();
 int window_mouse_button(int vk);
 void input_hide_from_game();

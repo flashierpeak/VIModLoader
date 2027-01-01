@@ -1,4 +1,5 @@
 #include "../../host/ui/second_pad.h"
+#include "field_watch.h"
 #include "host_api.h"
 #include "mod_input.h"
 #include "page_tell.h"
@@ -35,6 +36,7 @@ int triggers(const Pad& p) {
 }
 uint32_t g_changed_at;
 bool g_unanswered;
+uint32_t g_presses;
 bool second_there() { return second_pad_state(clock_ms(), nullptr); }
 uint32_t second_state(PadState* out) {
     static_assert(sizeof(SecondPad) == sizeof(Pad), "la forma de XInput");
@@ -86,7 +88,8 @@ const Table kTable = table_of(kRows);
 
 const Table* input_table() { return &kTable; }
 void input_hide_from_game() { host_hide_pad(~0u); }
-void input_note() { g_changed_at = clock_ms(), g_unanswered = true, page_pressed(window_front()); }
+void input_note() { g_presses += g_presses + 1 ? 1 : 2, g_changed_at = clock_ms(), g_unanswered = true, page_pressed(window_front()); }
+FieldPress input_last_press() { return {g_presses, clock_ms() - g_changed_at}; }
 bool input_waiting() {
     constexpr uint32_t kMost = 1000;
     return g_unanswered && clock_ms() - g_changed_at < kMost;

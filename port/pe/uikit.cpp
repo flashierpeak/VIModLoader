@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "text_field.h"
 #include "../../host/ui/decor.h"
 #include "../../host/ui/images.h"
 #include "../../host/ui/mask.h"
@@ -39,7 +40,7 @@ void rect(float x, float y, float w, float h, uint32_t rgba) {
     if (box(x, y, w, h)) ::drawRect(x, y, w, h, rgba);
 }
 void text(const char* s, float x, float y, float size, uint32_t rgba, int align) {
-    if (s && *s && sane(x, y, size) && size > 0.f) ::drawText(s, x, y, size, rgba, align);
+    if (s && *s && sane(x, y, size) && size > 0.f) field_live_text(s), ::drawText(s, x, y, size, rgba, align);
 }
 void round_rect(float x, float y, float w, float h, float radius, uint32_t rgba) {
     if (box(x, y, w, h) && sane(radius)) ui::decor_gradient(x, y, w, h, rgba, rgba, false, at_least_0(radius), 0.f);
@@ -83,6 +84,7 @@ void styled(const char* s, float x, float y, float size, uint32_t rgba, int alig
     style.outline = at_least_0(line), style.outline_rgba = line_rgba;
     style.fit = most_wide > 0.f ? ui::kFitWrap : ui::kFitLine;
     const float left = most_wide > 0.f ? x - most_wide * (align == 1 ? 0.5f : align == 2 ? 1.f : 0.f) : x;
+    field_live_text(s);
     ui::text_drawn(s, left, y, at_least_0(most_wide), 0.f, style);
 }
 void text_ex(const char* s, float x, float y, float size, uint32_t rgba, int align, const char*, int, int, float most_wide) {
