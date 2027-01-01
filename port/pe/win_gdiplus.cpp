@@ -374,6 +374,26 @@ int GdipLoadImageFromFile(const wchar_t* name, void** out) {
     }
     return give(i, Is::Image, out);
 }
+int GdipLoadImageFromStream(void* stream, void** out) {
+    constexpr size_t kPart = 64 << 10, kMost = 64 << 20;
+    constexpr int kRead = 3;
+    using Read = MsFn<int32_t, void*, void*, uint32_t, uint32_t*>;
+    if (!stream || !out) return kBadParameter;
+    const ui::CostIn opening(ui::Cost::Unpack);
+    const auto read = reinterpret_cast<Read>((*static_cast<void* const* const*>(stream))[kRead]);
+    Image* const i = new Image;
+    for (uint32_t got = kPart; got && i->file.size() < kMost;) {
+        const size_t had = i->file.size();
+        i->file.resize(had + kPart), got = 0;
+        if (read(stream, &i->file[had], kPart, &got) < 0 || got > kPart) got = 0;
+        i->file.resize(had + got);
+    }
+    if (i->file.empty() || !web::picture_size(i->file, &i->bits.w, &i->bits.h)) {
+        logf("[pe] GDI+: no se entiende una imagen de la memoria, %u bytes", static_cast<uint32_t>(i->file.size()));
+        return delete i, kNoMemory;
+    }
+    return give(i, Is::Image, out);
+}
 int GdipSaveImageToFile(void*, const wchar_t*, const void*, const void*) { return kNotImplemented; }
 int GdipDisposeImage(void* p) { return drop<Image>(p, Is::Image); }
 int GdipGetImageWidth(void* p, uint32_t* out) { const Image* const i = as<Image>(p, Is::Image); return i && out ? *out = static_cast<uint32_t>(i->bits.w), kOk : kBadParameter; }
@@ -548,7 +568,7 @@ const Row kRows[] = {
     VP_ROW_AS("GdipSetSmoothingMode", quality), VP_ROW_AS("GdipSetInterpolationMode", quality), VP_ROW_AS("GdipSetTextRenderingHint", quality),
     VP_ROW_AS("GdipSetCompositingQuality", quality), VP_ROW(GdipResetWorldTransform), VP_ROW(GdipTranslateWorldTransform), VP_ROW(GdipScaleWorldTransform),
     VP_ROW(GdipRotateWorldTransform), VP_ROW(GdipResetClip), VP_ROW(GdipSetClipPath), VP_ROW(GdipFillPath), VP_ROW(GdipFillRectangle), VP_ROW(GdipGraphicsClear),
-    VP_ROW(GdipDrawPath), VP_ROW(GdipDrawLine), VP_ROW(GdipCreateBitmapFromScan0), VP_ROW(GdipLoadImageFromFile), VP_ROW(GdipDisposeImage), VP_ROW(GdipSaveImageToFile),
+    VP_ROW(GdipDrawPath), VP_ROW(GdipDrawLine), VP_ROW(GdipCreateBitmapFromScan0), VP_ROW(GdipLoadImageFromFile), VP_ROW(GdipLoadImageFromStream), VP_ROW(GdipDisposeImage), VP_ROW(GdipSaveImageToFile),
     VP_ROW(GdipGetImageWidth), VP_ROW(GdipGetImageHeight), VP_ROW(GdipCreateImageAttributes), VP_ROW(GdipDisposeImageAttributes),
     VP_ROW(GdipSetImageAttributesWrapMode), VP_ROW(GdipDrawImageRect), VP_ROW(GdipDrawImageRectRect),
 };
