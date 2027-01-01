@@ -80,6 +80,7 @@ const Table* file_table();
 void files_open_game();
 const Table* path_table();
 const Table* shell_table();
+const Table* memstream_table();
 const Table* module_table();
 const Table* stdio_table();
 const Table* locale_table();
