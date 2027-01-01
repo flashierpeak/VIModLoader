@@ -184,7 +184,47 @@ uint32_t GetFullPathNameW(const wchar_t* name, uint32_t cap, wchar_t* out, wchar
 uint32_t GetSystemDirectoryW(wchar_t* out, uint32_t cap) { return put_wide("C:\\Windows\\System32", out, cap); }
 uint32_t GetWindowsDirectoryW(wchar_t* out, uint32_t cap) { return put_wide("C:\\Windows", out, cap); }
 
+// ANSI counterparts go through the existing virtual directory and file functions.
+struct FindAnsi { uint32_t header[11]; char name[kPathMax],alt[14]; };
+static_assert(sizeof(FindAnsi)==320,"WIN32_FIND_DATAA");
+bool ansi_path(const char* s,wchar_t* dst) {
+    return (s && MultiByteToWideChar(CP_UTF8,0,s,-1,dst,kPathMax)>0) || answer(false,kErrBadParameter);
+}
+int ansi_found(const FindData& f,FindAnsi* out) {
+    *out={};
+    memcpy(out->header,&f,sizeof out->header);
+    return WideCharToMultiByte(CP_UTF8,0,f.name,-1,out->name,kPathMax,nullptr,nullptr)>0 || answer(false,kErrTooSmall);
+}
+void* FindFirstFileA(const char* name,FindAnsi* out) {
+    wchar_t path[kPathMax];FindData f{};
+    void* bad=reinterpret_cast<void*>(kBadHandle);
+    if (!out || !ansi_path(name,path))return bad;
+    void* h=FindFirstFileW(path,&f);
+    if (h!=bad && !ansi_found(f,out)) { FindClose(h);set_error(kErrTooSmall);return bad; }
+    return h;
+}
+int FindNextFileA(void* h,FindAnsi* out) {
+    FindData f{};
+    return out && FindNextFileW(h,&f) && ansi_found(f,out);
+}
+int CreateDirectoryA(const char* path,void* attr){
+    wchar_t w[kPathMax];return ansi_path(path,w) && CreateDirectoryW(w,attr);
+}
+int DeleteFileA(const char* path){
+    wchar_t w[kPathMax];return ansi_path(path,w) && DeleteFileW(w);
+}
+int CopyFileA(const char* a,const char* b,int only_new){
+    wchar_t x[kPathMax],y[kPathMax];return ansi_path(a,x) && ansi_path(b,y) && CopyFileW(x,y,only_new);
+}
+int MoveFileExA(const char* a,const char* b,uint32_t flags){
+    wchar_t x[kPathMax],y[kPathMax];
+    if(flags & ~11U)return answer(false,kErrNotSupported);
+    if(!ansi_path(a,x)||!ansi_path(b,y))return 0;
+    if(!(flags&1) && GetFileAttributesW(y)!=kNoAttributes)return answer(false,kErrExists);
+    return MoveFileExW(x,y,flags);
+}
 const Row kRows[] = {
+    VP_ROW(FindFirstFileA), VP_ROW(FindNextFileA), VP_ROW(CreateDirectoryA), VP_ROW(DeleteFileA), VP_ROW(MoveFileExA), VP_ROW(CopyFileA),
     VP_ROW(GetFileAttributesW), VP_ROW(GetFileAttributesExW), VP_ROW(CreateDirectoryW), VP_ROW(DeleteFileW), VP_ROW(MoveFileExW),
     VP_ROW(MoveFileW), VP_ROW(CopyFileW), VP_ROW(CopyFileExW), VP_ROW(CopyFile2), VP_ROW(CreateDirectoryExW), VP_ROW(GetTempFileNameW), VP_ROW(FindFirstFileExW), VP_ROW(FindFirstFileW), VP_ROW(FindNextFileW), VP_ROW(FindClose),
     VP_ROW(GetCurrentDirectoryW), VP_ROW(SetCurrentDirectoryW), VP_ROW(GetFullPathNameW), VP_ROW(GetSystemDirectoryW), VP_ROW(GetWindowsDirectoryW), VP_ROW_AS("GetSystemWindowsDirectoryW", GetWindowsDirectoryW),
