@@ -1,5 +1,6 @@
 // VIModLoader. Copyright (C) 2026 flashierpeak. GPL-3.0: see LICENSE.
 // https://github.com/flashierpeak/VIModLoader
+#include "cxx.h"
 #include "loader.h"
 
 #include <stdlib.h>
@@ -43,7 +44,7 @@ const char* const kWindows[] = {"kernel32.dll", "kernelbase.dll", "ntdll.dll", "
                                  "advapi32.dll", "shell32.dll", "gdi32.dll", "xaudio2_9.dll", "xaudio2_8.dll"};
 constexpr int kWindowsCount = sizeof kWindows / sizeof kWindows[0];
 uint8_t g_bases[2 + kWindowsCount];
-static_assert(5 + kWindowsCount + kDlls <= kModules, "sitio para todos los modulos");
+static_assert(6 + kWindowsCount + kDlls <= kModules, "sitio para todos los modulos");
 int g_count;
 struct Outcome { char module[kVfsName]; const char* problem; } g_outcomes[kDlls + 8];
 int g_outcome_count;
@@ -289,6 +290,7 @@ int load_mods(uint8_t* room, size_t size) {
     module_add({"UiKit.dll", "mods\\UiKit.dll", &g_bases[1], 1, nullptr, uikit_table(), false});
     for (int i = 0; i < kWindowsCount; i++)
         module_add({kWindows[i], kWindows[i], &g_bases[2 + i], 1, nullptr, nullptr, true});
+    cxx_announce();
     files_open_game();
     int started = 0;
     for (Candidate c = next_dll("mods/", nullptr); c.name; c = next_dll("mods/", c.name)) started += load_mod(c);
