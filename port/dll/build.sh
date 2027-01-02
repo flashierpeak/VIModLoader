@@ -26,6 +26,10 @@ for k in 400:selawik/selawk 600:selawik/selawksb 700:selawik/selawkb narrow:barl
   printf '    .section .lrodata.letters,"al",@progbits\n    .globl vp_letters_%s\n    .hidden vp_letters_%s\n    .balign 16\nvp_letters_%s:\n    .incbin "%s"\n' ${k%%:*} ${k%%:*} ${k%%:*} "$VP/ref/${k#*:}.ttf"
 done > "$OUT/letters.S"
 $CLANG --target=x86_64-unknown-freebsd -c "$OUT/letters.S" -o "$P/p_letters.o"
+# the C++ library for mods: the same for every game version, so the builds that come after this one take it from here
+[ -f "${VP_CXX:-}/cxx.S" ] || { export VP_CXX="$OUT/cxx"; LLVM=$(dirname "$CLANG") sh "$VP/port/cxx/build.sh" "$VP_CXX"; }
+$CLANG --target=x86_64-unknown-freebsd -c "$VP_CXX/cxx.S" -o "$P/p_cxx_library.o"
+PORT_WANT="$PORT_WANT p_cxx_library"
 
 PORT_FLAGS="$(echo "$PORT_FLAGS" | sed 's/x86_64-sie-ps5/x86_64-unknown-freebsd/; s/-fvisibility-nodllstorageclass=hidden//') \
  -msse4.1 -fshort-wchar -fdeclspec -I$VP/ref/vise/sdk/include -I$VP/ref/vise/core/include -I$VP/port/win32 -I$VP/port/pe -I$GAME -Wall -Wextra"

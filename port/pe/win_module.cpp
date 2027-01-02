@@ -1,5 +1,6 @@
 // VIModLoader. Copyright (C) 2026 flashierpeak. GPL-3.0: see LICENSE.
 // https://github.com/flashierpeak/VIModLoader
+#include "cxx.h"
 #include "host_api.h"
 #include "pc_ahead.h"
 #include "pc_wardrobe.h"
@@ -417,7 +418,7 @@ bool module_has_script(const void* address) {
 }
 const Module* module_plugin(int index) {
     for (int i = 0; index >= 0 && i < g_module_count; i++)
-        if (g_modules[i].image && index-- == 0) return &g_modules[i];
+        if (g_modules[i].image && !g_modules[i].windows && index-- == 0) return &g_modules[i];
     return nullptr;
 }
 int module_plugins() {
@@ -448,7 +449,8 @@ void* find_windows(const char* name) {
     if (ansi_same(name, wide)) return each_windows([&wide](const Table& t) { return find_row(t, wide); });
     for (const char* const before : {"_o_", "__crt", "__vcrt_"})
         if (const size_t n = strlen(before); !strncmp(name, before, n)) return find_windows(name + n);
-    return crt_twin(name);
+    void* const f = crt_twin(name);
+    return f ? f : cxx_find(name);
 }
 bool is_windows(const void* address) {
     return each_windows([address](const Table& t) -> void* {
