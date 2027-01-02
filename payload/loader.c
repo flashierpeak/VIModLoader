@@ -386,7 +386,9 @@ static int ask_memory(const struct Borrow* b, uint64_t size, const struct VpPcRe
     uint64_t got = 0, raw = 0, raw_dlls = 0;
     struct Errand e;
     if (!map || !last_error || !get || !clear) { printf("reserva: falta una funcion del sistema\n"); return ASK_FAILED; }
-    if (left && !borrow_call(b, left, ask_left, &got) && !got && !mem_read(pid, b->errand, &e, sizeof e))
+    // Nobody came by: no use in waiting as long again for the memory itself.
+    if (left && borrow_call(b, left, ask_left, &got)) return b->by == BORROW_SLEEP ? ASK_LATER : ASK_FAILED;
+    if (left && !got && !mem_read(pid, b->errand, &e, sizeof e))
         printf("reserva: al juego le quedan %llu KB de memoria flexible\n", (unsigned long long)(e.out[0] >> 10));
 
     out->code = ask_block(b, get, clear, size, &raw, "la capa y los mods");

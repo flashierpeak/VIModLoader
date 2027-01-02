@@ -13,6 +13,7 @@
 #define BORROW_POLL_MS 10
 #define BORROW_LIMIT_MS 5000
 #define BORROW_SLEEP_MS 3000
+#define BORROW_DRAW_MS 60000
 #define BORROW_LEAVE_MS 100
 #endif
 
@@ -183,7 +184,7 @@ static int borrow_call(const struct Borrow* b, uint64_t fn, const uint64_t args[
         if (mem_read(b->pid, b->errand, &e, sizeof e)) return borrow_lost("el juego ya no se deja leer, se habra cerrado,", before, waited);
         running = e.state == ERRAND_RUNNING ? running + BORROW_POLL_MS : 0;
         asleep += e.state == ERRAND_WANTED ? BORROW_POLL_MS : 0;
-        if (b->slot && asleep > BORROW_SLEEP_MS) return borrow_lost("nadie ha pasado por la casilla del juego", e.state, waited);
+        if (b->slot && asleep > (b->by == BORROW_SLEEP ? BORROW_SLEEP_MS : BORROW_DRAW_MS)) return borrow_lost("nadie ha pasado por la casilla del juego", e.state, waited);
         if (running > BORROW_LIMIT_MS) { printf("la llamada no vuelve\n"); return -1; }
     } while (e.state != ERRAND_DONE);
     *ret = e.ret;
