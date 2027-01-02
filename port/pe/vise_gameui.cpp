@@ -1,4 +1,6 @@
 #include "vise_gameui.h"
+#include "etapa2.h"
+#include "etapa2_phone.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -135,6 +137,7 @@ ViseGameUi make_table() {
     vise_notice_fill(&t), vise_pictures_fill(&t);
     t.game_atlas = &game_atlas;
     t.text_key = &text_key, t.text_key_release = &text_key_release, t.text_set = &text_set, t.text_clear = &text_key_release, t.text_override = &text_set;
+    etapa2_phone_fill(&t);
     return t;
 }
 
@@ -144,7 +147,17 @@ const ViseGameUi* vise_gameui_table() {
     static const ViseGameUi t = make_table();
     return &t;
 }
+uint32_t vise_app_of_tile(uint32_t tile) {
+    for (const App& a : g_apps)
+        if (a.used && a.tile == tile) return id_of(a);
+    return 0;
+}
+uint32_t vise_tile_of_app(uint32_t app) {
+    const App* const a = app_of(app);
+    return a ? a->tile : 0;
+}
 void vise_gameui_frame() {
+    etapa2_frame();
     vise_atlas_frame();
     static bool asked;
     if (!asked) asked = true, labels_ready();

@@ -4,6 +4,7 @@
 #include "page_tell.h"
 #include "thread.h"
 #include "vicehook.h"
+#include "etapa2_phone.h"
 #include "win.h"
 #include "win_gdi.h"
 
@@ -52,7 +53,7 @@ VP_MS uint32_t XInputGetState(uint32_t player, PadState* out) {
     Pad now{};
     getPadState(&now);
     if (memcmp(&now, &last.pad, sizeof now)) {
-        if (now.buttons & ~last.pad.buttons) input_note();
+        if (now.buttons & ~last.pad.buttons) input_note(), etapa2_note_buttons(now.buttons & ~last.pad.buttons);
         else if (triggers(now) & ~triggers(last.pad)) page_pressed(window_front());
         last.pad = now, last.packet++;
     }

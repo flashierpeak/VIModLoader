@@ -58,18 +58,22 @@ struct ViseGameUi {
     Fn grid[2];
     VISE_CALL vise_status_t (*text_set)(void*, uint32_t hash, const char* text);
     VISE_CALL vise_status_t (*text_clear)(void*, uint32_t hash);
-    Fn home[7];
+    Fn screen_state, overlay_set;
+    Fn home[5];
     VISE_CALL vise_status_t (*prompt_for)(void*, const char* text, uint32_t action, uint32_t* out);
     VISE_CALL vise_status_t (*prompt_shown)(void*, uint32_t prompt, int32_t* out);
     VISE_CALL uint64_t (*picture_key)(void*, const char* name);
     Fn picture_source;
     VISE_CALL vise_status_t (*text_override)(void*, uint32_t hash, const char* text);
+    Fn select_watch, select_poll, prompt_stack, save_reset, app_dot;
 };
 static_assert(offsetof(ViseGameUi, app_add) == 0x90 && offsetof(ViseGameUi, picture_load) == 0x120 && offsetof(ViseGameUi, game_atlas) == 0x138 && offsetof(ViseGameUi, phone_open) == 0x150 &&
               offsetof(ViseGameUi, app_poll) == 0x180 && offsetof(ViseGameUi, mission_flag) == 0x188 && offsetof(ViseGameUi, text_key) == 0x1D0 &&
               offsetof(ViseGameUi, text_set) == 0x268 && offsetof(ViseGameUi, notices) == 0x20 && offsetof(ViseGameUi, page_buttons) == 0x1C8 &&
               offsetof(ViseGameUi, picture_rgba) == 0x250 && offsetof(ViseGameUi, prompt_for) == 0x2B0 && offsetof(ViseGameUi, picture_key) == 0x2C0 &&
               offsetof(ViseGameUi, text_override) == 0x2D0 && offsetof(ViseGameUi, status) == 0x18, "como en VISE");
+static_assert(offsetof(ViseGameUi, screen_state) == 0x278 && offsetof(ViseGameUi, overlay_set) == 0x280 && offsetof(ViseGameUi, select_watch) == 0x2D8 &&
+              offsetof(ViseGameUi, select_poll) == 0x2E0 && offsetof(ViseGameUi, app_dot) == 0x2F8, "como no VISE 1.2.2");
 
 const ViseGameUi* vise_gameui_table();
 void vise_notice_fill(ViseGameUi* t);
