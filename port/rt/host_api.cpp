@@ -131,8 +131,10 @@ bool host_asset_size(const char* path, uint32_t* w, uint32_t* h) {
 bool host_has_asset(const char* path) { return asset_find(path) >= 0; }
 void host_hide_pad(uint32_t buttons) { padgate_hide(buttons); }
 bool host_sound() {
-    static int state = -1;
-    if (state >= 0) return state;
+    static bool open, asked;
+    static SoundWay way;
+    if (open) return true;
+    if (asked) return open = soundout_start(way);  // the first no may have been a moment without memory
     const VfsFile* const f = vfs_find("mods/viceport.ini");
     const auto says = [&](const char* what) {
         const size_t n = strlen(what);
@@ -140,7 +142,8 @@ bool host_sound() {
             if ((!i || f->data[i - 1] == '\n') && !memcmp(f->data + i, what, n)) return true;
         return false;
     };
-    return state = soundout_start(says("sonido=apunta") ? SoundWay::Note : says("sonido=no") ? SoundWay::Off : SoundWay::Play);
+    asked = true, way = says("sonido=apunta") ? SoundWay::Note : says("sonido=no") ? SoundWay::Off : SoundWay::Play;
+    return open = soundout_start(way);
 }
 void host_sound_frame() { soundout_frame(); }
 int host_native_count() { return any_native_count(); }
