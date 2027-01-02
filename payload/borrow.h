@@ -180,7 +180,7 @@ static int borrow_call(const struct Borrow* b, uint64_t fn, const uint64_t args[
         usleep(BORROW_POLL_MS * 1000);
         waited += BORROW_POLL_MS;
         const uint64_t before = e.state;
-        if (mem_read(b->pid, b->errand, &e, sizeof e)) return borrow_lost("el juego ya no se deja leer, se habra cerrado,", before, waited);
+        if (mem_read(b->pid, b->errand, &e, sizeof e) || game_gone(b->pid)) return borrow_lost("el juego ya no se deja leer, se habra cerrado,", before, waited);
         running = e.state == ERRAND_RUNNING ? running + BORROW_POLL_MS : 0;
         asleep += e.state == ERRAND_WANTED ? BORROW_POLL_MS : 0;
         if (b->slot && asleep > BORROW_SLEEP_MS) return borrow_lost("nadie ha pasado por la casilla del juego", e.state, waited);
