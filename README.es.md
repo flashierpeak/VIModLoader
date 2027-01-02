@@ -197,7 +197,7 @@ Con ponerlo una vez basta, aunque uses varios de esos mods.
 
 #### VI Emotes
 
-*Probado: 1.2.1. Necesita [VISE](#vise).* Descárgalo de [su página](https://github.com/skicarver522/VI-Emotes/releases). Crea en la consola una carpeta llamada `VI-Emotes` y mete dentro las dos carpetas, enteras:
+*Probado con la [1.2.1](https://github.com/skicarver522/VI-Emotes/releases/tag/v1.2.1). Necesita [VISE](#vise).* Los [botones para abrir la rueda](#botones) cambiaron en la 2.0. Crea en la consola una carpeta llamada `VI-Emotes` y mete dentro las dos carpetas, enteras:
 
 | Dentro del zip | Dentro de `/data/GTAVI-MODS` |
 |---|---|
@@ -302,7 +302,7 @@ Cómo se abre cada mod admitido con el mando de PS5, ya en la partida y con el c
 | **Kerosene** | **R1 + cruceta izquierda** |
 | **Homestead** | A pie, **panel táctil + Options** (la tecla H): aprieta el panel, mantenlo apretado y pulsa Options. En la 0.3.1 también vale mantener **L3 + R3**, o su fila en Ajustes. **Desde la 0.4.0 esa fila no existe:** la quitó el autor |
 | **SuperGTA** | **R1 + cruceta arriba**. La primera vez, su menú se abre solo |
-| **VI Emotes** | Mantén **cruceta izquierda**, a pie |
+| **VI Emotes** | A pie, mantén **cruceta izquierda** en la 1.2.1 o **cruceta izquierda + R3** en la [2.0](https://github.com/skicarver522/VI-Emotes/releases/tag/v2.0) y la [2.0.1](https://github.com/flashierpeak/VIModLoader/issues/80#issuecomment-8233411461). |
 | **GTAmari** | **L1 + cruceta abajo**, para encenderlo y apagarlo |
 | **VICEHUSTLING** | Su app en el móvil, **TRAP** |
 | **Fight Club VI** | Sin botón. A partir de las 22:00 del juego, ve a uno de sus tres sitios del mapa y habla con Abel, en la entrada |
@@ -341,7 +341,9 @@ L3 y R3 son apretar los sticks.
 
 Se cambian en su menú, en **Controller**, y ahí se pone botón a lo que no lo tiene. La sección **Keys** es para teclado de PC.
 
-**VI Emotes** (con cruceta izquierda mantenida)
+**VI Emotes**
+
+En la 2.0 y la 2.0.1, suelta R3 cuando se abra la rueda. Mantén pulsada la cruceta izquierda mientras eliges un baile con el stick derecho.
 
 | Acción | Botones |
 |---|---|
@@ -379,7 +381,7 @@ Las demás teclas cogen solas un botón libre, y un aviso dice cuál, por ejempl
 
 Solo tenemos dos consolas. **Lo que nos cuentes es lo que hace mejorar el proyecto**, y decide en qué mods trabajamos después. [Abre un aviso](../../issues/new/choose), aunque todo haya ido bien (vale en español):
 
-- **Un mod que has probado:** nombre y versión, y si funciona, funciona a medias o cierra el juego.
+- **[Un mod que has probado](../../issues/new?template=mod-report.yml)** — indica la versión exacta y qué funcionó. Si falló algún control, indica qué botones pulsaste.
 - **Un fallo:** qué estabas haciendo, una foto o un vídeo si se ve en pantalla, y el registro.
 - **Un mod que quieres** que funcione.
 

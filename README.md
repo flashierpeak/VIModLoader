@@ -197,7 +197,7 @@ You only need it once, even if you use several of those mods.
 
 #### VI Emotes
 
-*Tested: 1.2.1. Needs [VISE](#vise).* Download it from [its releases](https://github.com/skicarver522/VI-Emotes/releases). Create a folder called `VI-Emotes` on the console and put the two folders inside, whole:
+*Tested with [1.2.1](https://github.com/skicarver522/VI-Emotes/releases/tag/v1.2.1). Needs [VISE](#vise).* The [wheel shortcut](#buttons) changed in 2.0. Create a folder called `VI-Emotes` on the console and put the two folders inside, whole:
 
 | Inside the zip | Inside `/data/GTAVI-MODS` |
 |---|---|
@@ -302,7 +302,7 @@ How to open each supported mod with the PS5 controller, once you are in the game
 | **Kerosene** | **R1 + D-pad left** |
 | **Homestead** | On foot, **touchpad + Options** (the H key): press the touchpad in, keep it pressed and press Options. In 0.3.1 you can also hold **L3 + R3**, or use its row in Settings. **Since 0.4.0 that row is gone:** the author removed it |
 | **SuperGTA** | **R1 + D-pad up**. The first time, its menu opens by itself |
-| **VI Emotes** | Hold **D-pad left**, on foot |
+| **VI Emotes** | On foot, hold **D-pad left** in 1.2.1 or **D-pad left + R3** in [2.0](https://github.com/skicarver522/VI-Emotes/releases/tag/v2.0) and [2.0.1](https://github.com/flashierpeak/VIModLoader/issues/80#issuecomment-8233411461). |
 | **GTAmari** | **L1 + D-pad down**, to turn it on and off |
 | **VICEHUSTLING** | Its app on the phone, **TRAP** |
 | **Fight Club VI** | No button. After 10 PM in the game, go to one of its three places on the map and talk to Abel out front |
@@ -341,7 +341,9 @@ L3 and R3 mean pressing the sticks in.
 
 You can change them, and add the ones that have no button, in its menu under **Controller**. The **Keys** section is for a PC keyboard.
 
-**VI Emotes** (while you hold D-pad left)
+**VI Emotes**
+
+In 2.0 and 2.0.1, release R3 once the wheel opens. Keep holding D-pad left while using the right stick to choose an emote.
 
 | Action | Buttons |
 |---|---|
@@ -379,7 +381,7 @@ Other keys get a free button by themselves, and a notice tells you which one, fo
 
 We only have two consoles. **What you tell us is how this gets better**, and it decides which mods we work on next. Please [open an issue](../../issues/new/choose), even if everything went well:
 
-- **A mod you tried:** its name and version, and whether it works, works in part or crashes.
+- **[A mod you tried](../../issues/new?template=mod-report.yml)** — include the exact version and what worked. If a control failed, include the buttons you pressed.
 - **A problem:** what you were doing, a photo or video if it is graphical, and the log.
 - **A mod you want** to see supported.
 

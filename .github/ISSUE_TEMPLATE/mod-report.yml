@@ -7,6 +7,8 @@ body:
     id: mod
     attributes:
       label: Mod and version
+      description: Include the version number from the mods page or a link to the exact release. Add the VISE version if used.
+      placeholder: VI Emotes 1.2.1 with VISE 1.1.0
     validations:
       required: true
   - type: dropdown
@@ -41,7 +43,8 @@ body:
     id: what
     attributes:
       label: What works and what does not
-      description: Say which other mods were on. Photos and videos help. English or Spanish. Do not attach the mod.
+      description: List the steps, what happened and any other active mods. For controls, include the buttons pressed and any remaps. Photos and videos help. English or Spanish. Do not attach the mod.
+      placeholder: On foot, holding D-pad left opened the wheel. The right stick selected an emote. Default controls, no other mods.
   - type: textarea
     id: log
     attributes:
