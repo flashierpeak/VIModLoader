@@ -23,7 +23,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr uint32_t kMagic = 0x38435352, kPlain = 0x1F62;
 constexpr size_t kWrite = 8 << 20, kHead = 16, kSmall = 8 << 20;
-constexpr char kEnd[] = ".pft";
+constexpr char kEnd[] = ".pft", kDrawable[] = ".zdr", kDrawableEnd[] = ".pdr";
 
 bool write_whole(int fd, const void* from, size_t n) {
     for (const uint8_t* p = static_cast<const uint8_t*>(from); n;) {
@@ -33,9 +33,9 @@ bool write_whole(int fd, const void* from, size_t n) {
     }
     return true;
 }
-Why save(const std::string& path, uint32_t sysinfo, uint32_t gfxinfo, const Bytes& body) {
+Why save(const std::string& path, uint32_t flags, uint32_t sysinfo, uint32_t gfxinfo, const Bytes& body) {
     const std::string tmp = path + ".new";
-    const uint32_t head[4] = {kMagic, kPlain, sysinfo, gfxinfo};
+    const uint32_t head[4] = {kMagic, flags, sysinfo, gfxinfo};
     const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) return "a file could not be created";
     const bool whole = write_whole(fd, head, sizeof head) && write_whole(fd, body.data(), body.size());
@@ -96,11 +96,13 @@ struct Worker {
         const auto opened = Clock::now();
         spent[0] += std::chrono::duration<double>(opened - start).count();
         Changed done;
-        if (Why why = model(body, head[2], head[3], &done)) return why;
+        const bool drawn = !item.pack && ends_with(item.path, kDrawable);
+        if (Why why = drawn ? drawable(body, head[2], head[3], &done) : model(body, head[2], head[3], &done)) return why;
         const auto mended = Clock::now();
         spent[1] += std::chrono::duration<double>(mended - opened).count();
-        if (!item.pack && !done.meshes && !done.vertices && done.gfxinfo == head[3] && !item.path.compare(0, job.home.size(), job.home)) return did = Did::Same, nullptr;
-        const Why why = job.folder.empty() ? nullptr : save(job.folder + "/" + name + kEnd, head[2], done.gfxinfo, body);
+        if (!item.pack && !drawn && !done.meshes && !done.vertices && done.gfxinfo == head[3] && !item.path.compare(0, job.home.size(), job.home)) return did = Did::Same, nullptr;
+        name += drawn ? kDrawableEnd : kEnd;
+        const Why why = job.folder.empty() ? nullptr : save(job.folder + "/" + name, drawn ? head[1] : kPlain, head[2], done.gfxinfo, body);
         spent[2] += std::chrono::duration<double>(Clock::now() - mended).count();
         if (why) return did = Did::Broken, why;
         return did = Did::Written, written = kHead + body.size(), nullptr;

@@ -18,6 +18,7 @@ struct Changed {
 Why model(Bytes& body, uint32_t sysinfo, uint32_t gfxinfo, Changed* out);
 
 Why meshes(Bytes& body, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed);
+Why drawable(Bytes& body, uint32_t sysinfo, uint32_t gfxinfo, Changed* out);
 Why cages(Bytes& body, uint32_t sysinfo, uint32_t gfxinfo, uint32_t* moved);
 
 }

@@ -16,10 +16,10 @@ constexpr uint32_t kHash32 = 0x2A8, kHash64 = 0x2B0, kKind = 0x2B8, kFind = 0x18
 constexpr uint32_t kOrder = 0x188, kTableFront = 0x20, kTable = 0x418;
 constexpr uint32_t kRowKind = 0x28;
 constexpr uint32_t kAdd = 0xE8;
-constexpr uint32_t kSlots = 0x38, kSlotSize = 0x40, kFreeSlot = 0x50, kNames = 0x78, kFreeName = 0x94, kNameSize = 12, kNextName = 8;
+constexpr uint32_t kSlots = 0x38, kSlotSize = 0x40, kFreeSlot = 0x50, kNames = 0x78, kFreeName = 0x94, kNameSize = 12, kNextName = 8, kWideSize = 16, kNextWide = 12;
 constexpr uint32_t kNoMore = ~1u;
 constexpr int kSpare = 16;
-constexpr uint32_t kFirst = 0x8, kVersion = 0x2C, kKeyAt = 0x15;
+constexpr uint32_t kFirst = 0x8, kStoreAt = 0xC, kStoreMask = 0x3F, kStoreShift = 22, kVersion = 0x2C, kKeyAt = 0x15;
 constexpr uint32_t kNoLocal = (1u << 22) - 1, kNumber = (1u << 28) - 1;
 constexpr uint32_t kShards = 503, kShardSize = 0xA0, kShardBits = 0x68, kLoadedBits = 0x16850;
 
@@ -105,11 +105,16 @@ bool has_room(uint64_t base, uint32_t size, uint32_t next_at, uint32_t free) {
     return true;
 }
 
-Loose enlist(uint64_t module, uint32_t handle, const LooseFacts& facts) {
+bool among(const uint64_t* list, int count, uint64_t one) {
+    for (int i = 0; i < count; i++) if (one && list[i] == one) return true;
+    return false;
+}
+Loose enlist(uint64_t module, uint32_t handle, LooseFacts* facts) {
     const uint64_t add = at<uint64_t>(at<uint64_t>(module) + kAdd);
-    if (!g_game.enlist || !add || !facts.wanted || (add != g_game.store_add && add != g_game.clip_add)) return Loose::NoSlot;
+    const bool wide = among(g_game.wide_adds, g_game.wide_count, add), more = wide || among(g_game.more_adds, g_game.more_count, add);
+    if (!g_game.enlist || !add || !(more || (facts->wanted && (add == g_game.store_add || add == g_game.clip_add)))) return Loose::NoSlot;
     if (!has_room(at<uint64_t>(module + kSlots), at<uint32_t>(module + kSlotSize), 0, at<uint32_t>(module + kFreeSlot)) ||
-        !has_room(at<uint64_t>(module + kNames), kNameSize, kNextName, at<uint32_t>(module + kFreeName))) return Loose::Full;
+        !has_room(at<uint64_t>(module + kNames), wide ? kWideSize : kNameSize, wide ? kNextWide : kNextName, at<uint32_t>(module + kFreeName))) return Loose::Full;
     reinterpret_cast<uint32_t (*)(uint32_t)>(g_game.enlist)(handle);
     return Loose::Done;
 }
@@ -117,6 +122,7 @@ Loose enlist(uint64_t module, uint32_t handle, const LooseFacts& facts) {
 }
 
 void loose_install(const LooseGame& game) { g_game = game; }
+bool loose_can_add() { return g_game.enlist && g_game.more_count && g_game.more_adds[0]; }
 
 Loose loose_put(const LooseFile& file, LooseFacts* facts, bool may_drop) {
     *facts = {};
@@ -140,13 +146,14 @@ Loose loose_put(const LooseFile& file, LooseFacts* facts, bool may_drop) {
     if (facts->wanted && facts->wanted != facts->version) return Loose::BadKind;
     uint32_t local = local_number(raw, module, handle);
     if (local == kNoLocal && may_drop) {
-        const Loose r = enlist(module, handle, *facts);
+        const Loose r = enlist(module, handle, facts);
         if (r != Loose::Done) return r;
         local = local_number(raw, module, handle);
         facts->added = local != kNoLocal;
     }
     if (local == kNoLocal) return Loose::NoSlot;
     const uint32_t index = (local + at<uint32_t>(module + kFirst)) & kNumber;
+    facts->number = local | (at<uint32_t>(module + kStoreAt) & kStoreMask) << kStoreShift;
     facts->index = index, facts->before = at<uint32_t>(handles + uint64_t{index} * 4);
     if (facts->before == handle) return facts->before = facts->added ? 0 : handle, Loose::Done;
     if ((facts->before & kNoEntry) == kNoEntry || !bit(resources, index)) return Loose::NoSlot;

@@ -16,7 +16,7 @@
 namespace convert {
 namespace {
 
-constexpr char kIndex[] = "opensix-lite.txt", kTail[] = ".o6tail", kModelEnd[] = ".pft";
+constexpr char kIndex[] = "opensix-lite.txt", kTail[] = ".o6tail", kModelEnd[] = ".pft", kDrawableEnd[] = ".zdr";
 constexpr int kDeep = 8;
 constexpr uint64_t kSamples = 64, kSample = 4096;
 constexpr size_t kMostIndex = 64 << 20;
@@ -38,7 +38,7 @@ int tail_part(const std::string& path, std::string* whole) {
 }
 bool of_interest(const std::string& path) {
     std::string whole;
-    return ends_with(path, ".zip") || ends_with(path, kModelEnd) || !strcasecmp(base_name(path).c_str(), kIndex) || tail_part(path, &whole) >= 0;
+    return ends_with(path, ".zip") || ends_with(path, kModelEnd) || ends_with(path, kDrawableEnd) || !strcasecmp(base_name(path).c_str(), kIndex) || tail_part(path, &whole) >= 0;
 }
 bool is_root_name(const char* s) { return !strcasecmp(s, "mods") || !strcasecmp(s, "plugins") || !strcasecmp(s, "scripts"); }
 
@@ -138,7 +138,7 @@ std::vector<Source> sources_of(const std::vector<File>& files) {
     Source loose;
     for (const File& f : files) {
         mods[f.top].push_back(&f);
-        if (ends_with(f.path, kModelEnd)) loose.loose.push_back(f);
+        if (ends_with(f.path, kModelEnd) || ends_with(f.path, kDrawableEnd)) loose.loose.push_back(f);
     }
     for (const auto& one : mods) add_packs(one.first, one.second, &out);
     if (!loose.loose.empty()) loose.name = "Loose models", out.push_back(std::move(loose));

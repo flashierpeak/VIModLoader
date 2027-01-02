@@ -396,6 +396,7 @@ static void mods_loose(struct ModSet* s) {
         if (seen.name && seen.path && !game.ours) s->list[kept++] = seen;
         else free(seen.name), free(seen.path), s->skipped += !game.ours;
         if (g_loose_refused && g_loose_refused(game.path)) { printf("mods: %s: no se puede usar en la PS5\n", game.path), s->skipped++, free(game.name), free(game.path); continue; }
+        if (loose_ends(game.path, ".zdr")) { free(game.name), free(game.path); continue; }
         int same = 0;
         while (same < n && strcasecmp(loose_base(found[same].path), loose_base(game.path))) same++;
         const int bad = strncmp(game.path, LOOSE_ROOT, strlen(LOOSE_ROOT)) || strlen(game.path) >= VP_LOOSE_PATH || same == VP_LOOSE_MOST;
@@ -407,10 +408,14 @@ static void mods_loose(struct ModSet* s) {
     s->count = kept, s->loose = n;
     unlink(LOOSE_FILE);
     FILE* const list = n ? fopen(LOOSE_FILE, "wb") : 0;
+    int parts = 0;
+    for (int i = 0; i < n; i++) parts |= loose_ends(found[i].path, ".pdr");
     for (int i = 0; i < n; i++) {
         struct LooseHead h;
-        if (list && loose_head(found[i].path, found[i].size, &h))
+        if (list && loose_head(found[i].path, found[i].size, &h)) {
             fprintf(list, VP_LOOSE_LINE "\n", h.flags, h.system, h.graphics, (unsigned long long)found[i].size, (unsigned long long)found[i].time, found[i].path);
+            if (parts) loose_models(list, found[i].path, found[i].size);
+        }
         free(found[i].name), free(found[i].path);
     }
     free(found);

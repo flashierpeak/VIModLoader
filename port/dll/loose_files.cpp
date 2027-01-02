@@ -8,9 +8,16 @@
 #include "loose.h"
 #include "loose_files.h"
 #include "loose_list.h"
+#include "sheets.h"
 #include "vfs.h"
 
 namespace vp {
+static char* copy_of(const char* s) {
+    const size_t n = strlen(s) + 1;
+    char* const p = static_cast<char*>(malloc(n));
+    if (p) memcpy(p, s, n);
+    return p;
+}
 void originals(const char* list);
 bool original_asked(const char* list, const char* path);
 namespace {
@@ -18,12 +25,21 @@ namespace {
 constexpr uint32_t kAgainMs = 500;
 constexpr int kTold = 200;
 constexpr uint64_t kEarlyTicks = 12u << 20;
+constexpr uint64_t kTurnTicks = 3u << 20;  // about 2 ms
 
 struct Pending { LooseFile file; LooseFacts facts; int last, early; };
-struct Work { Pending* list; int all, left, kept, done, next, told, lost, added; uint32_t since; bool looked, ready, over; } g_work;
+struct Work { Pending* list; int all, left, kept, done, next, told, lost, added, puts; char* models; uint32_t since; bool looked, ready, over; } g_work;
 enum Turn { kFree, kEarly, kScripts };
 int g_turn;
 bool g_guarded;
+
+// Between two files: as many as fit in a small share of the turn. One in each picture took 40 seconds for 1642 of them. No: the mods stop.
+bool go_on() {
+    static uint64_t began;
+    if (__builtin_ia32_rdtsc() - began < kTurnTicks) return true;
+    if (!host_wait(0)) return false;
+    return began = __builtin_ia32_rdtsc(), true;
+}
 
 void tell(const char* path, Loose r, const LooseFacts& f) {
     char line[400];
@@ -59,12 +75,19 @@ char* list_text() {
     return whole;
 }
 
+const char* first_model(const char* text) {
+    while (text && *text != VP_LOOSE_MODEL) text = strchr(text, '\n'), text = text ? text + 1 : nullptr;
+    return text;
+}
+
 bool has_work() {
     if (g_work.looked) return g_work.list;
     g_work.looked = true, g_work.since = host_ms();
     char* const text = list_text();
     g_work.list = text ? static_cast<Pending*>(calloc(VP_LOOSE_MOST, sizeof(Pending))) : nullptr;
     if (!g_work.list) return free(text), false;
+    if (const char* const models = loose_can_add() ? first_model(text) : nullptr)
+        if (!(g_work.models = copy_of(models))) host_log("[fichas] sin memoria para apuntar las piezas de los mods");
     g_work.all = g_work.left = split(text, g_work.list, VP_LOOSE_MOST);
     return true;
 }
@@ -79,7 +102,7 @@ void swap(int a, int b) {
     const Pending was = g_work.list[a];
     g_work.list[a] = g_work.list[b], g_work.list[b] = was;
 }
-void keep(int i) { swap(i, --g_work.left), g_work.kept++, g_work.done++; }
+void keep(int i) { swap(i, --g_work.left), g_work.kept++, g_work.done++, g_work.puts++; }
 void give_up(int i) { swap(i, --g_work.left), swap(g_work.left, g_work.left + g_work.kept); }
 
 void look_again() {
@@ -99,6 +122,37 @@ void tell_early() {
     snprintf(line, sizeof line, "[sueltos] antes de los guiones, en %u ms: %d de %d; %d en uso, %d sin sitio, %d vueltos a poner", host_ms() - g_work.since, g_work.done, g_work.all,
              busy, g_work.left - busy, g_work.lost);
     host_log(line);
+}
+
+const Pending* placed(const char* path, size_t letters) {
+    for (int i = g_work.left; i < g_work.left + g_work.kept; i++) {
+        const char* const own = g_work.list[i].file.path;
+        if (strlen(own) == letters && !memcmp(own, path, letters)) return &g_work.list[i];
+    }
+    return nullptr;
+}
+bool name_models(bool* stop) {  // no: the game has no list of them yet, or the mods stop
+    if (!g_work.models) return true;
+    SheetEntry known;
+    if (sheet_samples(&known, 1) != 1) return false;
+    int put = 0, there = 0, lost = 0;
+    for (const char* line = g_work.models; line; line = strchr(line, '\n')) {
+        if (*line == '\n') line++;
+        if (*line != VP_LOOSE_MODEL) continue;
+        const char* at = line + 1;
+        const uint64_t model = hex_word(&at);
+        if (!go_on()) return *stop = true, false;
+        if (sheet_known(model)) { there++; continue; }
+        const Pending* const sheet = placed(at, strcspn(at, "\n"));
+        void* const room = sheet && !((sheet->facts.number ^ known.sheet) & ~kSheetNumber) ? malloc(sheet_room(model)) : nullptr;
+        if (room && sheet_put({model, sheet->facts.number}, room)) put++;
+        else free(room), lost++;
+    }
+    if (!(put + there + lost)) return true;
+    char line[160];
+    snprintf(line, sizeof line, "[fichas] piezas de los mods: %d apuntadas, %d ya estaban, %d no se pudo", put, there, lost);
+    host_log(line);
+    return true;
 }
 
 void tell_count() {
@@ -146,26 +200,41 @@ void loose_early() {
 void loose_files() {
     for (int was = kFree; !__atomic_compare_exchange_n(&g_turn, &was, kScripts, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED) && was != kScripts; was = kFree)
         if (!host_wait(0)) return;
-    if (g_work.over) free(g_work.list), g_work = {};
+    if (g_work.over) free(g_work.list), free(g_work.models), g_work = {};
     const bool early = g_work.looked;
     if (!has_work()) return void(g_work = {});
     if (early) look_again(), tell_early();
     int said = -1;
-    for (; g_work.left; look_again()) {
-        for (int i = 0; i < g_work.left;) {
-            Pending& one = g_work.list[i];
-            const Loose r = put(one, &one.facts, true);
-            const bool news = static_cast<int>(r) != one.last && (r != Loose::Done || one.last != -1);
-            if (news && g_work.told < kTold) tell(one.file.path, r, one.facts), g_work.told++;
-            one.last = static_cast<int>(r), g_work.added += r == Loose::Done && one.facts.added;
-            if (r == Loose::Busy) i++;
-            else if (r == Loose::Done) keep(i);
-            else give_up(i);
-            if (!host_wait(0)) return;
+    int named = 0;
+    bool stop = false;
+    const auto name_new = [&named, &stop] {  // also those put before the scripts, and those that only found their place later
+        look_again();
+        if (named != g_work.puts && name_models(&stop)) named = g_work.puts, look_again();  // naming takes several frames
+        return named == g_work.puts;
+    };
+    for (int waits = 0; waits < 60;) {
+        for (; g_work.left; look_again()) {
+            for (int i = 0; i < g_work.left;) {
+                Pending& one = g_work.list[i];
+                const Loose r = put(one, &one.facts, true);
+                const bool news = static_cast<int>(r) != one.last && (r != Loose::Done || one.last != -1);
+                if (news && g_work.told < kTold) tell(one.file.path, r, one.facts), g_work.told++;
+                one.last = static_cast<int>(r), g_work.added += r == Loose::Done && one.facts.added;
+                if (r == Loose::Busy) i++;
+                else if (r == Loose::Done) keep(i);
+                else give_up(i);
+                if (!go_on()) return;
+            }
+            name_new();
+            if (stop) return;
+            if (g_work.left && g_work.left != said) tell_count(), said = g_work.left;
+            if (g_work.left && !host_wait(kAgainMs)) return;
         }
-        if (g_work.left && g_work.left != said) tell_count(), said = g_work.left;
-        if (g_work.left && !host_wait(kAgainMs)) return;
+        const bool named_all = name_new();
+        if (stop || (named_all && !g_work.left)) break;
+        if (waits++, !host_wait(kAgainMs)) return;
     }
+    if (stop) return;
     tell_count();
     g_work.over = true;
 }

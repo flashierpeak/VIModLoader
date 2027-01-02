@@ -94,7 +94,7 @@ struct Teller { Task* task; Show* show; };
 
 void told(void* who, const Item& item, const std::string& name, Did did, uint64_t bytes, Why why) {
     Teller& t = *static_cast<Teller*>(who);
-    if (did == Did::Written) t.task->note.files.push_back({name + ".pft", bytes});
+    if (did == Did::Written) t.task->note.files.push_back({name, bytes});
     if (did == Did::Broken) t.task->broken++, t.task->why = why;
     if (did == Did::Failed) t.task->note.refused.push_back({item.pack ? name : item.path, why});
     if (why) say("preparar: %s se queda fuera: %s", name.empty() ? "un modelo" : name.c_str(), why);

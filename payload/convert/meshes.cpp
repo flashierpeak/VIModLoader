@@ -217,18 +217,91 @@ Why grow(Bytes* data, uint32_t sysinfo, uint32_t gfxinfo, uint32_t extra) {
     return data->reserve(data->size() + extra), data->resize(data->size() + extra), nullptr;
 }
 
+struct Shared { uint32_t size; std::vector<uint32_t> owners; const Words* made; };
+using Buffers = std::map<uint32_t, Shared>;
+
+Why shared_buffers(const Body& body, const std::map<uint32_t, Words>& fresh, Buffers* out) {
+    for (uint32_t at = 0; at + 8 <= body.size; at += 8) {
+        if (body.follow(at, kPhysical) == kNone) continue;
+        const uint32_t owner = at - 0x18;
+        Span span;
+        if (at < 0x18 || !body.buffer(owner, &span) || !span.size) return "un bufer que no se reconoce";
+        const auto made = fresh.find(owner);
+        const Words* const words = made == fresh.end() ? nullptr : &made->second;
+        const auto [one, first] = out->emplace(span.start, Shared{span.size, {}, words});
+        if (!first && (one->second.size != span.size || !one->second.made != !words || (words && *one->second.made != *words))) return "dos buferes en el mismo sitio que no coinciden";
+        one->second.owners.push_back(owner);
+    }
+    uint32_t end = 0;
+    for (const auto& [start, b] : *out) {
+        if (start < end) return "dos buferes se pisan";
+        end = start + b.size;
+    }
+    return nullptr;
+}
+
+Why placed_again(const Body& body, const Buffers& buffers, const std::map<uint32_t, Record>& records, uint32_t* lacks) {
+    constexpr uint32_t kAlign = 256;
+    Bytes now(body.gfx);
+    std::vector<uint32_t> starts;
+    uint64_t at = 0;
+    uint32_t end = 0;
+    const auto blank = [&](uint32_t from, uint32_t to) { return std::all_of(body.data.begin() + body.size + from, body.data.begin() + body.size + to, [](uint8_t b) { return !b; }); };
+    for (const auto& [start, b] : buffers) {
+        if (!blank(end, start)) return "hay algo mas entre los buferes de las mallas";
+        end = start + b.size;
+    }
+    if (!blank(end, body.gfx)) return "hay algo mas detras de las mallas";
+    for (const auto& [start, b] : buffers) {
+        const uint64_t size = b.made ? b.made->size() * 4 : b.size;
+        uint64_t to = (at + kAlign - 1) & ~uint64_t{kAlign - 1};
+        if (to < body.cut && body.cut < to + size) to = body.cut;
+        starts.push_back(static_cast<uint32_t>(to)), at = to + size;
+        if (at <= body.gfx) memcpy(&now[to], b.made ? reinterpret_cast<const uint8_t*>(b.made->data()) : body.physical(start), size);
+    }
+    if (at > body.gfx) return *lacks = static_cast<uint32_t>(at - body.gfx), "falta hueco para las mallas";
+    for (const auto& one : records) {
+        uint8_t* const to = &body.data[one.first + 8];
+        store(to, one.second.meshlets), store(to + 2, one.second.triangles), store(to + 4, one.second.stated);
+    }
+    size_t i = 0;
+    for (const auto& [start, b] : buffers) {
+        for (const uint32_t owner : b.owners) {
+            store(&body.data[owner + 0x18], uint64_t{kPhysical} << 28 | starts[i]);
+            if (b.made) store(&body.data[owner + 8], static_cast<uint32_t>(b.made->size()));
+        }
+        i++;
+    }
+    std::copy(now.begin(), now.end(), body.data.begin() + body.size);
+    return nullptr;
+}
+
+Why meshes_of(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed, bool fragment);
+
 }
 
 Why pieces(const uint32_t* words, uint32_t n, uint32_t vertices, std::vector<uint32_t>* out) { return mended(words, n, vertices, {}, kMany, out); }
 
-Why meshes(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed) {
+Why meshes(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed) { return meshes_of(data, sysinfo, gfxinfo, changed, true); }
+Why drawable(Bytes& data, uint32_t sysinfo, uint32_t gfxinfo, Changed* out) {
+    *out = {gfxinfo, 0, 0};
+    return meshes_of(data, sysinfo, &out->gfxinfo, &out->meshes, false);
+}
+
+namespace {
+
+Why meshes_of(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed, bool fragment) {
+    Buffers buffers;
     std::map<uint32_t, Words> fresh;
     std::map<uint32_t, Record> records;
     std::vector<uint32_t> vertex_buffers;
     {
         const Body body(data, sysinfo, *gfxinfo);
         if (!body.whole()) return "el cuerpo no mide lo que dicen sus secciones";
-        const uint32_t limit = bone_count(body);
+        const uint32_t map = fragment ? kNone : body.follow(kMapPointer);
+        if (map != kNone && body.holds(map, kMapHead)) data[map + kMapGfx] = static_cast<uint8_t>(pieces(body.gfx));
+        const uint32_t skeleton = fragment ? kNone : body.follow(0x18);
+        const uint32_t limit = fragment ? bone_count(body) : skeleton == kNone ? 1 : std::max<uint32_t>(body.get<uint16_t>(uint64_t{skeleton} + 0x6C), 1);
         if (!limit) return "el fragmento no lleva esqueleto";
         std::vector<Geometry> all;
         if (!geometries(body, &all)) return "no se encuentra ninguna geometria";
@@ -253,11 +326,13 @@ Why meshes(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed) 
             records[g.record] = record, vertex_buffers.push_back(g.vertex);
             if (before == fresh.end()) fresh.emplace(g.index, std::move(made));
         }
+        if (!fragment) if (Why why = shared_buffers(body, fresh, &buffers)) return why;
     }
     const uint32_t from = *gfxinfo;
     for (uint32_t extra = 0, lacks = 0;; lacks = 0) {
         *gfxinfo = from + extra;
-        const Why why = relaid(Body(data, sysinfo, *gfxinfo), fresh, vertex_buffers, records, &lacks);
+        const Body body(data, sysinfo, *gfxinfo);
+        const Why why = fragment ? relaid(body, fresh, vertex_buffers, records, &lacks) : placed_again(body, buffers, records, &lacks);
         if (!lacks) return why;
         const uint32_t more = (lacks + 15) & ~15u;
         if (Why no = grow(&data, sysinfo, *gfxinfo, more)) return no;
@@ -265,4 +340,5 @@ Why meshes(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed) 
     }
 }
 
+}
 }

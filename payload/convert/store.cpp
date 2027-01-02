@@ -25,7 +25,7 @@ std::vector<std::string> names_in(const std::string& folder) {
     if (d) closedir(d);
     return out;
 }
-bool ours(const std::string& name) { return ends_with(name, ".pft") || ends_with(name, ".new") || name == kNote; }
+bool ours(const std::string& name) { return ends_with(name, ".pft") || ends_with(name, ".pdr") || ends_with(name, ".new") || name == kNote; }
 bool is_print(const std::string& name) { return name.size() == kPrintLetters && name.find_first_not_of("0123456789abcdef") == std::string::npos; }
 void empty(const std::string& folder) {
     unlink((folder + "/" + kNote).c_str());
