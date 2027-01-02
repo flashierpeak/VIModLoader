@@ -104,6 +104,7 @@ De la beta 0.35: funciona con Homestead 0.5.3, mods en Lua hechos para ViceHook,
 | 01.003.001 | 14.40 | un usuario ha abierto Kerosene |
 | 01.002.001 | 14.42 | un usuario confirma que la beta 0.34 funciona |
 | 01.002.001 | 13.42 | probada con la beta 0.36 |
+| 01.002.001 | 11.60 | probada con la beta 0.36.2 (Homestead 0.6.2) |
 
 Con otra versión, el juego se abre sin mods.
 

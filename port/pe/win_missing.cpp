@@ -81,6 +81,8 @@ Failure missing_fails(const char* dll, const char* name) {
     static const char* const kNumbered[] = {"dnsapi", "netapi32", "iphlpapi", "xinput"};
     static const char* const kRuntime[] = {"msvcrt", "ucrtbase", "api-ms-win-crt", "vcruntime", "msvcr", "msvcp"};
     static const char* const kMinus[] = {"CreateFile", "FindFirst"};
+    if (begins(dll, "gdiplus")) return {6, 0};
+    if (!strcmp(name, "SHCreateMemStream")) return {0, kErrNotImpl};
     if (any(name, kNt) && !(name[0] == 'N' && name[1] == 'C')) return {kNtNotImpl, 0};
     if (begins(name, "NCrypt")) return {kNoSecurity, 0};
     if (begins(name, "Reg") || (begins(name, "SHReg"))) return {kErrNotImpl, 0};

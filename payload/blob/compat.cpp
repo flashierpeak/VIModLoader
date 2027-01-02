@@ -4,7 +4,6 @@
 
 #include "host_natives.h"
 #include "keys.h"
-#include "lights.h"
 #include "pad.h"
 #include "padgate.h"
 #include "sheets.h"
@@ -30,7 +29,6 @@ uint64_t id_of(const char* name) {
 }
 
 void compat_args(uint64_t id, uint64_t* args, size_t argc) {
-    lights_args(id, args, argc);
     wake_args(id, args, argc);
     static const uint64_t blip_sprite = id_of("SET_BLIP_SPRITE");
     static const uint64_t request_model = id_of("REQUEST_MODEL");

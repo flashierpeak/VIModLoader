@@ -36,7 +36,6 @@
 #include "host_script.h"
 #include "host_slots.h"
 #include "keys.h"
-#include "lights.h"
 #include "mark.h"
 #include "extra.h"
 #include "flat.h"
@@ -424,7 +423,7 @@ void start_ui() {
         vp::ui::ui_set_late(true);
         vp::tick_set_after(&after_scripts);
     }
-    vp::tick_set_paint(g_head.frame_hook ? &vp::lights_frame : &paint_all, &vp::clock_new_frame);
+    vp::tick_set_paint(g_head.frame_hook ? nullptr : &paint_all, &vp::clock_new_frame);
 }
 
 uint32_t sprites_in_active_block() {
