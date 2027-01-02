@@ -381,12 +381,32 @@ void on_field(NativeCtx* ctx, uint64_t original) {
     announce(ctx, original, field);
 }
 
+// Selecoes que um mod segura enquanto a tela dele esta aberta (phone_select_watch do VISE).
+constexpr int kHolds = 16;
+struct Hold { uint32_t param, holders, presses; };
+Hold g_holds[kHolds];
+uint32_t g_holding, g_taken, g_taken_count;
+uint64_t g_taken_at;
+bool take_select(uint64_t event_at, uint32_t param) {
+    if (!load(g_holding)) return false;
+    const Guard guard;
+    for (Hold& h : g_holds) {
+        if (!guard.held || !h.holders || h.param != param) continue;
+        if (g_taken_at != event_at || g_taken != param) h.presses++, __atomic_add_fetch(&g_taken_count, 1, __ATOMIC_RELAXED);
+        g_taken_at = event_at, g_taken = param;
+        put(event_at, uint32_t{0});
+        return true;
+    }
+    return false;
+}
+
 void on_peek(NativeCtx* ctx, uint64_t) {
     if (ctx->argc < 2 || static_cast<uint32_t>(ctx->args[0]) != kCellphone) return;
     store(g_quiet, 0u);
-    if (!(ctx->ret[0] & 0xff) || !ctx->args[1]) return name_settled();
+    if (!(ctx->ret[0] & 0xff) || !ctx->args[1]) return store(g_taken_at, uint64_t{0}), name_settled();
     const uint32_t event = at<uint32_t>(ctx->args[1]), param = at<uint32_t>(ctx->args[1] + 8);
     if (event != kItemFocused && event != kItemSelected) return;
+    if (event == kItemSelected && param && take_select(ctx->args[1], param)) return;
     __atomic_add_fetch(&g_stats.messages, 1, __ATOMIC_RELAXED);
     if (event == kItemFocused) {
         bool home = false, theirs = false;
@@ -519,6 +539,36 @@ bool phone_tile_name(uint32_t id, char* out, int cap) {
     out[n] = 0;
     return n > 0;
 }
+bool phone_select_hold(uint32_t param) {
+    if (!param || !start()) return false;
+    const Guard guard;
+    Hold* room = nullptr;
+    if (!guard.held) return false;
+    for (Hold& h : g_holds) {
+        if (h.holders && h.param == param) return h.holders++, true;
+        if (!h.holders && !room) room = &h;
+    }
+    if (!room) return false;
+    *room = {param, 1, 0};
+    store(g_holding, load(g_holding) + 1);
+    return true;
+}
+bool phone_select_let_go(uint32_t param) {
+    const Guard guard;
+    for (Hold& h : g_holds) {
+        if (!guard.held || !h.holders || h.param != param) continue;
+        if (!--h.holders) h = {}, store(g_holding, load(g_holding) - 1);
+        return true;
+    }
+    return false;
+}
+uint32_t phone_select_taken() { return load(g_taken_count); }
+bool phone_select_count(uint32_t param, uint32_t* presses) {
+    const Guard guard;
+    for (Hold& h : g_holds)
+        if (guard.held && h.holders && h.param == param) return *presses = h.presses, h.presses = 0, true;
+    return false;
+}
 bool phone_open() { return start() && load(g_active) && load(g_quiet) < kPhoneQuiet; }
 
 void phone_frame() {
@@ -551,6 +601,8 @@ void phone_reset() {
     g_quiet = kPhoneQuiet;
     g_started = g_naming = false;
     g_name = TileName{};
+    memset(g_holds, 0, sizeof g_holds);
+    g_holding = g_taken = g_taken_count = 0, g_taken_at = 0;
     g_tile_type = 0;
 }
 

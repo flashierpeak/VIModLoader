@@ -372,7 +372,7 @@ void own_sheets() {
     static bool used;
     if (!vp::ui::own_tex_ready() || used || vp::ui::page_sheet_shown()) return;
     vp::ui::SpriteTex tex[vp::ui::kSurfaceTextures];
-    static_assert(vp::ui::kOwnTextures == vp::ui::kSurfaceTextures + 4 && vp::ui::kOwnSmall == vp::ui::kSurfaceSmall, "las de mas: la primera grande, para los recortes suaves, otra, para las demas imagenes, y las dos ultimas, para las letras");
+    static_assert(vp::ui::kOwnBig == vp::ui::kSurfaceTextures + 4 && vp::ui::kOwnSmall == vp::ui::kSurfaceSmall, "las de mas: la primera grande, para los recortes suaves, otra, para las demas imagenes, y las dos ultimas, para las letras");
     for (int t = 0; t < vp::ui::kSurfaceTextures; t++) tex[t] = vp::ui::own_tex(t < vp::ui::kSurfaceSmall ? t : t + 1);
     use_sheets(tex, vp::ui::own_tex(vp::ui::kSurfaceSmall));
     vp::ui::ui_set_image_texture(vp::ui::own_tex(vp::ui::kOwnPlain));

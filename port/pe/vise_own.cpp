@@ -4,6 +4,7 @@
 #include "host_api.h"
 #include "pc_call.h"
 #include "pc_text.h"
+#include "etapa2.h"
 #include "vise_core.h"
 #include "vise_pictures.h"
 #include "thread.h"
@@ -239,6 +240,8 @@ uint64_t vise_own_id(vise_str_view_t name) {
         if (is(kPoseOwn[i].name)) return pose_possible() ? kPoseOwn[i].id : 0;
     for (int i = 0; i < kMoneyOwnCount; i++)
         if (is(kMoneyOwn[i].name)) return kMoneyOwn[i].id;
+    for (int i = 0; i < kEtapa2OwnCount; i++)
+        if (is(kEtapa2Own[i].own.name)) return etapa2_offered(i) ? kEtapa2Own[i].own.id : 0;
     return 0;
 }
 bool vise_own_call(uint64_t id, vise_native_ctx_v1* c, vise_status_t* out) {
@@ -249,6 +252,8 @@ bool vise_own_call(uint64_t id, vise_native_ctx_v1* c, vise_status_t* out) {
         if (kPoseOwn[i].id == id) return *out = kPoseOwn[i].fn(c), true;
     for (int i = 0; i < kMoneyOwnCount; i++)
         if (kMoneyOwn[i].id == id) return *out = kMoneyOwn[i].fn(c), true;
+    for (int i = 0; i < kEtapa2OwnCount; i++)
+        if (kEtapa2Own[i].own.id == id && etapa2_offered(i)) return *out = kEtapa2Own[i].own.fn(c), true;
     return false;
 }
 

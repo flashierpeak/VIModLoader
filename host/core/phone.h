@@ -33,6 +33,10 @@ bool phone_open();
 uint32_t phone_home_focus();
 bool phone_tile_name(uint32_t id, char* out, int cap);
 
+bool phone_select_hold(uint32_t param);
+bool phone_select_let_go(uint32_t param);
+uint32_t phone_select_taken();
+bool phone_select_count(uint32_t param, uint32_t* presses);
 constexpr uint32_t kPhoneReminders = 32;
 enum { kPhoneReminderText = 1, kPhoneReminderSocial, kPhoneReminderNews };
 struct PhoneReminder { uint32_t source, title, action; int32_t kind; };

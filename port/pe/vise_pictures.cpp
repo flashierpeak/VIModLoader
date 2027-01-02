@@ -10,6 +10,7 @@
 #include "../../host/ui/name64.h"
 #include "../../host/ui/ui.h"
 #include "../web/picture.h"
+#include "etapa2_picture.h"
 #include "thread.h"
 #include "vicehook.h"
 
@@ -28,6 +29,7 @@ struct Picture {
     uint64_t icon;
     uint32_t* small;
     char name[kNameMost];
+    BigPicture big;
 };
 Picture g_pictures[kMost];
 
@@ -84,6 +86,7 @@ vise_status_t put(const char* name, const uint8_t* rgba, uint32_t w, uint32_t h,
     if (!p) return VISE_ERR_OUT_OF_MEMORY;
     const vise_status_t s = keep(p, rgba, w, h);
     if (s != VISE_OK) return s;
+    big_picture_drop(&p->big);
     p->key = key, strcpy(p->name, name);
     return *out = key, VISE_OK;
 }
@@ -134,6 +137,8 @@ VISE_CALL vise_status_t picture_load(void*, const char* path, const char* name, 
     uint32_t* const px = web::picture_decode(file, &w, &h, &thread_breathe);
     if (!px) return VISE_ERR_INVALID_ARG;
     const vise_status_t s = put(own, reinterpret_cast<const uint8_t*>(px), static_cast<uint32_t>(w), static_cast<uint32_t>(h), out);
+    if (s == VISE_OK && (w > kWide || h > kHigh))
+        if (Picture* const p = find(*out)) big_picture_make(&p->big, own, reinterpret_cast<const uint8_t*>(px), static_cast<uint32_t>(w), static_cast<uint32_t>(h));
     return free(px), s;
 }
 VISE_CALL vise_status_t picture_rgba(void*, const char* name, uint32_t w, uint32_t h, const uint8_t* px, size_t bytes, uint64_t* out) {
@@ -149,6 +154,7 @@ VISE_CALL vise_status_t picture_release(void*, uint64_t key) {
     if (!p) return VISE_ERR_NOT_FOUND;
     free(p->small);
     const int image = p->image;
+    big_picture_drop(&p->big);
     return *p = {}, p->image = image, VISE_OK;
 }
 VISE_CALL uint64_t picture_key(void*, const char* name) { return good_text(name, kNameMost - 1) ? name64(name) : 0; }
@@ -191,7 +197,7 @@ bool vise_picture_native(uint64_t id, const vise_native_ctx_v1* c, uint64_t retu
     if (!p) return false;
     returns[0] = returns[1] = 0;
     if (id == kInDict) returns[0] = p->image >= 0;
-    else sprite(p->image, c->args);
+    else if (!big_picture_draw(p->big, c->args)) sprite(p->image, c->args);
     return true;
 }
 void vise_pictures_fill(ViseGameUi* t) {
