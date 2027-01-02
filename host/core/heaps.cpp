@@ -20,6 +20,10 @@ struct Heap {
 static_assert(offsetof(Heap, begin) == 0x20 && offsetof(Heap, size) == 0x1230 && offsetof(Heap, least) == 0x1248, "monton");
 
 const Heap* g_heaps[kHeaps];
+HeapPace g_pace;
+bool g_trying;
+constexpr int kRoomy = kHeaps - 1;
+constexpr size_t kTrial = 64 << 10;
 
 bool near(uint64_t a, uint64_t b) { return a - b + kReach < 2 * kReach; }
 
@@ -37,6 +41,23 @@ uint64_t to_spare(int which, const Heap* h) {
     return h->free > spare ? h->free - spare : 0;
 }
 
+// The best of several readings, so that an interruption does not count. The first one brings it into the cache.
+uint32_t pace_of(const Heap* h) {
+    void* const p = reinterpret_cast<void* (*)(const Heap*, size_t, size_t)>(h->table[kAllocate])(h, kTrial, kAlign);
+    if (!p) return 0;
+    volatile uint64_t* const at = static_cast<volatile uint64_t*>(p);
+    for (size_t i = 0; i < kTrial / 8; i++) at[i] = i;
+    uint64_t best = ~0ull;
+    for (int turn = 0; turn < 6; turn++) {
+        const uint64_t from = __builtin_ia32_rdtsc();
+        for (size_t i = 0; i < kTrial / 8; i++) static_cast<void>(at[i]);
+        const uint64_t took = __builtin_ia32_rdtsc() - from;
+        if (turn && took < best) best = took;
+    }
+    reinterpret_cast<void (*)(const Heap*, void*)>(h->table[kFree])(h, p);
+    return best < ~0u ? static_cast<uint32_t>(best) : ~0u;
+}
+
 }
 
 void heaps_use(const uint64_t (&at)[kHeaps]) {
@@ -51,8 +72,20 @@ bool heap_room(int which, HeapRoom* out) {
 
 bool heap_elsewhere(size_t n) {
     if (n >= kBigBlock) return true;
+    if (__atomic_load_n(&g_pace.good, __ATOMIC_ACQUIRE)) return true;
     const Heap* const h = known(0);
     return h && h->free < (n >= kMiddleBlock ? kHeapLow : kHeapVeryLow);
+}
+
+HeapPace heap_pace() { return g_pace; }
+void heap_try_pace() {
+    if (g_pace.known) return;
+    const Heap* const first = known(0);
+    const Heap* const roomy = known(kRoomy);
+    if (!first || !roomy || to_spare(kRoomy, roomy) < kHeapLow || __atomic_exchange_n(&g_trying, true, __ATOMIC_ACQ_REL)) return;
+    g_pace.first = pace_of(first), g_pace.roomy = pace_of(roomy);
+    __atomic_store_n(&g_pace.good, g_pace.first && g_pace.roomy && g_pace.roomy / 2 <= g_pace.first, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_pace.known, true, __ATOMIC_RELEASE);
 }
 
 void* heap_take(size_t n) {

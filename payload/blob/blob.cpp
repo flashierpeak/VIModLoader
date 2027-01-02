@@ -447,7 +447,11 @@ void vp_blob_init() {
     g_head.init_state = 2;
     if (g_head.saves_size + g_head.assets_size + g_head.far_size + g_head.disk_size == 0) return start_all();
     const uint64_t disk = vp_disk_at(g_head.saves_size, g_head.assets_size, g_head.far_size), size = disk + g_head.disk_size;
-    const uint64_t block = (uint64_t)(*(void* (**)(size_t))VP_SLOT_malloc)(size + VP_DATA_ALIGN);
+    // The files of the mods, kept for the whole game: not in the heap that the game itself runs short of.
+    const uint64_t heaps[vp::kHeaps] = {VP_HEAP_0, VP_HEAP_1, VP_HEAP_2};
+    vp::heaps_use(heaps);
+    uint64_t block = (uint64_t)vp::heap_take(size + VP_DATA_ALIGN);
+    if (!block) block = (uint64_t)(*(void* (**)(size_t))VP_SLOT_malloc)(size + VP_DATA_ALIGN);
     if (!block) return;
     const uint64_t data = (block + VP_DATA_ALIGN - 1) & ~(uint64_t)(VP_DATA_ALIGN - 1);
     for (uint64_t at = 0; at < size; at += 4096) ((volatile uint8_t*)data)[at] = ((volatile uint8_t*)data)[size - 1] = 0;

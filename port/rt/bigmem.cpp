@@ -26,6 +26,12 @@ void tell_rooms(const char* why, size_t n) {
     vp::host_log(line);
 }
 
+void tell_pace(const vp::HeapPace& p) {
+    char line[160];
+    snprintf(line, sizeof line, "[memoria] leer 64 KB: %u tics en el primer monton y %u en el tercero; lo de los mods va %s", p.first, p.roomy, p.good ? "al tercero" : "al primero, salvo lo grande");
+    vp::host_log(line);
+}
+
 bool ready() {
     static bool set;
     if (!set) {
@@ -33,6 +39,9 @@ bool ready() {
         vp::heaps_use(at);
         set = true;
     }
+    vp::heap_try_pace();
+    static bool told;
+    if (const vp::HeapPace p = vp::heap_pace(); p.known && !told && !__atomic_exchange_n(&told, true, __ATOMIC_ACQ_REL)) tell_pace(p);
     vp::HeapRoom r;
     return vp::heap_room(0, &r);
 }
@@ -42,7 +51,7 @@ extern "C" __attribute__((visibility("hidden"))) void* malloc(size_t n) {
     if (!ready() || !vp::heap_elsewhere(n)) return game_malloc(n);
     if (n < vp::kBigBlock) {
         static uint32_t moved;
-        if (!__atomic_fetch_add(&moved, 1, __ATOMIC_RELAXED)) tell_rooms("monton del juego casi lleno, a otro:", n);
+        if (!vp::heap_pace().good && !__atomic_fetch_add(&moved, 1, __ATOMIC_RELAXED)) tell_rooms("monton del juego casi lleno, a otro:", n);
         void* const p = vp::heap_take(n);
         return p ? p : game_malloc(n);
     }
